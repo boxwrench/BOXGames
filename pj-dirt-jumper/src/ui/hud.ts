@@ -44,6 +44,7 @@ export class Hud {
       <div class="stats"><div><b data-speed>0</b><span>KM/H</span></div><div><b data-dist>0</b><span>M</span></div></div>
       <div class="topright"><div class="score"><b data-score>0</b><span>SCORE</span><small data-best></small></div><button class="mute" data-mute aria-label="Toggle sound">🔊</button></div>
       <div class="flow" data-flow aria-label="Flow"><span>FLOW</span><i></i><i></i><i></i><i></i><i></i><b>ON FIRE</b></div>
+      <div class="snagline" data-snag role="img" aria-label="Line frayed: another crash ends the run"><b>LINE FRAYED</b><i></i></div>
       <div class="badges"><span class="depth" data-depth></span><span class="buff" data-buff></span></div>
       <div class="omen" data-omen><b></b><span></span></div>
       <div class="nowplaying" data-np><i>♫</i><b></b><span></span></div>
@@ -52,9 +53,9 @@ export class Hud {
       <div class="wade" data-wade><img alt="Jeremy Wade on a mountain bike"><blockquote><small>A WORD FROM JEREMY WADE</small><p></p><cite></cite></blockquote></div>
       <svg class="bolt" data-bolt viewBox="0 0 100 100" preserveAspectRatio="none"><polyline /></svg>
       <div class="feed" data-feed></div>
-      <div class="pad" data-pad aria-label="Hold to pump, drag to spin"><i><span>HOLD · PUMP<br>DRAG · SPIN</span></i></div>
+      <div class="pad" data-pad aria-label="Hold to pump, drag to spin"><i data-stroke><span>HOLD · PUMP<br>DRAG · FLIP</span></i></div>
       <div class="grabs">${GRAB_NAMES.map((n, i) => `<button data-grab aria-label="${n}"><span>${GRAB_ICONS[i]}</span><b>${n}</b><kbd>${["↑", "↓", "↑↓"][i]}</kbd></button>`).join("")}</div>
-      <p class="tip" data-tip><span class="kb">Hold <kbd>Space</kbd> on downslopes · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grab</span><span class="touch">Hold left side on downslopes · let go on the lip to <b>pop</b> · drag to flip · 🐟🎣🐠 grab</span></p>
+      <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grab</span><span class="touch">Push down each slope, then let go · let go on the lip to <b>pop</b><br>In the air: drag to flip · hold still to dive · 🐟🎣🐠 grab</span></p>
       <p class="warn" data-warn>PUMP IT, PJ!</p>
       <div class="callout" data-callout><b></b><span></span><em></em></div>
       <div class="banner" data-banner></div>
@@ -65,8 +66,8 @@ export class Hud {
         <button class="go" data-start>SEND IT ▶</button>
         <p class="t-best" data-t-best></p>
         <div class="t-controls">
-          <span class="kb"><kbd>Space</kbd> pump · let go on the lip to pop</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> Superman <kbd>↓</kbd> Tailwhip <kbd>↑↓</kbd> No-Hander</span>
-          <span class="touch">Hold the left side to pump · let go on lips to pop</span><span class="touch">Drag in the air to flip · fish buttons to grab</span>
+          <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> Superman <kbd>↓</kbd> Tailwhip <kbd>↑↓</kbd> No-Hander</span>
+          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: drag to flip, hold still to dive, fish to grab</span>
         </div>
         <button class="install hidden" data-install>📲 Install on this device</button>
         <p class="install-hint hidden" data-install-hint>📲 To install: tap <b>Share</b>, then <b>Add to Home Screen</b></p>
@@ -203,8 +204,21 @@ export class Hud {
   /** HANG TIME counter while PJ is up there (null hides it). */
   hang(seconds: number | null) {
     const el = $(this.el, "[data-hang]");
+    // Omen titles own the middle of the screen while they're up.
+    if (performance.now() < this.quietUntil) seconds = null;
     el.classList.toggle("show", seconds !== null);
     if (seconds !== null) el.textContent = `HANG TIME ${seconds.toFixed(1)}s`;
+  }
+  private quietUntil = 0;
+  /** The frayed fishing line: how long until another crash is forgiven again. */
+  snag(left: number, total: number) {
+    const el = $(this.el, "[data-snag]");
+    el.classList.toggle("show", left > 0);
+    if (left > 0) el.style.setProperty("--k", (left / total).toFixed(3));
+  }
+  /** How much push is left in PJ's legs, as a ring around the pump pad (0…1). */
+  stroke(k: number) {
+    $(this.el, "[data-stroke]").style.setProperty("--push", `${Math.round(k * 100)}%`);
   }
   private tickerTimer = 0;
   /** PJ's passing thoughts: a small bubble near the bottom of the screen. */
@@ -228,6 +242,8 @@ export class Hud {
   }
   /** Big omen title card; the Bass God gets the holy treatment. */
   omen(title: string, line: string, holy: boolean) {
+    this.quietUntil = performance.now() + 3600;
+    $(this.el, "[data-hang]").classList.remove("show");
     const el = $(this.el, "[data-omen]");
     el.className = `omen${holy ? " holy" : ""}`;
     el.querySelector("b")!.textContent = title;

@@ -166,12 +166,20 @@ test("landing any trick kicks in a little extra speed", () => {
     flipped = touchdown(-0.5, 0, { flips: 1, spun: TAU }).r.v;
   assert.ok(Math.abs(flipped - plain - T.trickSpeed) < 1e-9);
 });
-test("Flow raises the speed cap pumping can reach", () => {
-  // Steep enough that pumping could exceed the raised cap, shallow enough that gravity alone can't.
-  const down = line(-0.15),
-    r = Object.assign(createRider(), { x: -900, v: 20, flow: 5 });
-  run(r, down, () => ({ ...NO_ACTIONS, pump: true }), 40);
-  assert.ok(Math.abs(r.v - (T.maxSpeed + 5 * T.flowSpeed)) < 0.01, `v ${r.v}`);
+test("holding pump dives: PJ comes down sooner than floating", () => {
+  const time = (a: Actions) => {
+    const t = line(0),
+      r = flying(t, { y: 8, vx: 10, vy: 6 });
+    run(r, t, () => a, 5, (r) => r.state !== "air");
+    return r.airTime;
+  };
+  assert.ok(time({ ...NO_ACTIONS, pump: true }) < time(NO_ACTIONS) - 0.3);
+});
+test("a touch flip holds the pad too, and must not dive", () => {
+  const t = line(0),
+    r = flying(t, { y: 100, vx: 10, vy: 0 });
+  run(r, t, () => ({ ...NO_ACTIONS, pump: true, spin: -1 }), 0.6);
+  assert.ok(Math.abs(r.vy + T.airGravity * 0.6) < 0.1, `vy ${r.vy}`);
 });
 test("landing reports apex time and when each grab was let go", () => {
   const t = line(0),

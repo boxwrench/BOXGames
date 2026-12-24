@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TrackGen } from "./generate";
-import { createRider, step } from "../sim/rider";
+import { createRider, NO_ACTIONS, steer, step } from "../sim/rider";
+import type { Deck } from "./track";
 import { botActions, stuntActions } from "../sim/bot";
 import { T } from "../tuning";
 test("same seed builds the same trail", () => {
@@ -114,4 +115,40 @@ test("the stunt autopilot lands Superman grabs without bailing", () => {
     assert.notEqual(r.state, "bailed", `seed ${seed}`);
   }
   assert.ok(grabs > 40, `${grabs} grabs`);
+});
+test("going too fast never lands flat: any extra speed, any pop, still comes down on a slope", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = new TrackGen(seed);
+    g.ensure(4000);
+    for (const j of g.track.jumps) {
+      if (!j.aim || j.lipX > 3800) continue;
+      const angle = g.track.angleAt(j.lipX - 1e-6);
+      for (const more of [3, 6, 10])
+        for (const lift of [T.autoPop, T.popBoost, T.popBoost + T.perfectPopBonus]) {
+          const v = Math.min(T.hardSpeed, (j.aim.vyRef - T.popBoost) / Math.sin(angle) + more),
+            y = g.track.heightAt(j.lipX),
+            vy = v * Math.sin(angle) + lift,
+            r = Object.assign(createRider(), { state: "air", x: j.lipX, y, lipX: j.lipX, vy, popped: true, pitch: angle });
+          r.vx = steer(j, j.lipX, y, v * Math.cos(angle), vy, g.track, lift > T.popBoost);
+          for (let i = 0; i < 12 * T.simHz && r.state === "air"; i++) step(r, NO_ACTIONS, g.track, 1 / T.simHz);
+          const slope = (r.deck?.line ?? g.track).angleAt(r.x);
+          assert.ok(slope < T.downslope, `seed ${seed} ${j.kind} +${more} m/s lift ${lift}: landed on ${slope.toFixed(2)} at ${(r.x - j.landX).toFixed(1)} m past`);
+        }
+    }
+  }
+});
+test("high lines are there to find, only by popping perfectly, and roll back onto the trail", () => {
+  let found = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const g = new TrackGen(seed),
+      r = createRider();
+    g.ensure(3000);
+    let deck: Deck | undefined;
+    for (let i = 0; i < 400 * T.simHz && r.x < 2500; i++) {
+      for (const e of step(r, botActions(r, g.track, 0.05), g.track, 1 / T.simHz)) if (e.type === "deck") found++;
+      if (deck && !r.deck && r.state === "riding") assert.ok(Math.abs(r.y - g.track.heightAt(r.x)) < 0.05 && r.v > 3);
+      deck = r.deck;
+    }
+  }
+  assert.ok(found > 30, `${found} high lines ridden`);
 });

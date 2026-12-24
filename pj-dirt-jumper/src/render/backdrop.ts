@@ -138,6 +138,8 @@ export class Backdrop {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(24, 48), new THREE.MeshBasicMaterial({ color: "#fff0bd", fog: false })),
       glow = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: "#ffc070", transparent: true, blending: THREE.AdditiveBlending, fog: false, depthWrite: false }));
     glow.scale.set(170, 170, 1);
+    // Just in front of the disc: at the same depth the two flicker and half the sun goes grey.
+    glow.position.z = 3;
     this.sunGroup.add(glow, disc);
     this.sunGroup.position.set(0, 30, -500);
     this.root.add(this.sunGroup);

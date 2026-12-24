@@ -32,13 +32,31 @@ test("pumping an upslope bleeds speed", () => {
 });
 test("on the flat, pumping helps a little but never keeps PJ going", () => {
   const flat = line(0);
-  assert.ok(ride(flat, PUMP, 2).r.v > ride(flat, NO_ACTIONS, 2).r.v + 0.5);
+  assert.ok(ride(flat, PUMP, T.pumpStroke).r.v > ride(flat, NO_ACTIONS, T.pumpStroke).r.v + 0.1);
   assert.ok(ride(flat, NO_ACTIONS, 2).r.v < 7);
   for (const v of [2, 8, 20]) assert.ok(ride(flat, PUMP, 1, v).r.v < v, `still slows from ${v} m/s`);
 });
+/** Presses for `on` seconds, lets go for `off`, over and over. */
+function pulses(track: Track, on: number, off: number, seconds: number, v: number) {
+  const r = Object.assign(createRider(), { x: 0, v }),
+    events: SimEvent[] = [];
+  for (let i = 0; i < seconds * T.simHz; i++) events.push(...step(r, (i * dt) % (on + off) < on ? PUMP : NO_ACTIONS, track, dt));
+  return { r, events };
+}
+test("pushes in rhythm beat holding on, and holding on is worse than coasting", () => {
+  const down = line(-0.2),
+    rhythm = pulses(down, 0.5, 0.4, 4, 8).r.v,
+    held = ride(down, PUMP, 4).r.v;
+  assert.ok(rhythm > held + 2, `rhythm ${rhythm} held ${held}`);
+  assert.ok(ride(line(0), PUMP, 4, 12).r.v < ride(line(0), NO_ACTIONS, 4, 12).r.v);
+});
+test("letting go of a well-timed push reports it; pushing on the flat doesn't", () => {
+  assert.ok(pulses(line(-0.4), 0.5, 0.4, 0.9, 8).events.some((e) => e.type === "pump" && e.gain >= T.pumpGood));
+  assert.ok(!pulses(line(0), 0.5, 0.4, 0.9, 8).events.some((e) => e.type === "pump"));
+});
 test("pumping can't push past maxSpeed", () => {
   assert.ok(ride(line(-0.1), NO_ACTIONS, 30).r.v < T.maxSpeed - 2);
-  assert.equal(ride(line(-0.1), PUMP, 30).r.v, T.maxSpeed);
+  assert.ok(pulses(line(-0.1), 0.4, 0.4, 40, 20).r.v <= T.maxSpeed);
 });
 test("gravity can carry PJ past maxSpeed, up to hardSpeed", () => {
   const fast = ride(line(-0.6), PUMP, 10).r.v;

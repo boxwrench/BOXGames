@@ -6,10 +6,14 @@ export const T = {
   airGravity: 9, // lighter in the air: long hang time without moon-high apexes (M2 deviation 2)
   rollingResistance: 0.6,
   drag: 0.004,
-  pumpGain: 9,
+  pumpGain: 16,
+  pumpStroke: 0.6, // s of push in one press; let go to get it back
+  pumpRecover: 1.5, // s of push regained per second of not pressing
+  pumpTire: 1.2, // m/s² lost by holding on after the push has run out
+  pumpGood: 1.2, // m/s one press must add to count as well timed
   pumpPush: 0.6, // share of rolling losses that pumping cancels, even on the flat: helps, never keeps PJ going alone
   curvatureFactor: 1,
-  maxSpeed: 22, // m/s that pumping and landing bonuses can reach (before Flow bonuses)
+  maxSpeed: 22, // m/s that pumping and landing bonuses can reach (Flow never changes speed)
   hardSpeed: 32, // m/s gravity can carry PJ to on descents
   startSpeed: 8,
   stallSpeed: 2,
@@ -25,17 +29,20 @@ export const T = {
   perfectPopBonus: 1.2,
   minLaunchSpeed: 3,
   // Air (spec §5.4)
+  diveAfter: 0.25, // s after takeoff before holding pump dives, so late pops still work
+  diveGravity: 1.6,
+  diveSpin: 0.25, // more spin input than this is a flip, not a dive (touch flips hold the pad)
   spinRate: 420 * deg,
   spinResponse: 8,
-  assistRate: 4.5, // rad/s the bike eases toward its flight path with no spin input
+  assistRate: 2.25, // rad/s the bike eases toward its flight path with no spin input
   flipTolerance: 20 * deg,
   grabBlend: 0.15,
   grabMin: 0.25,
   // Landing (spec §5.5)
   landPerfect: 12 * deg,
   landButtery: 22 * deg,
-  landClean: 35 * deg,
-  landSketchy: 60 * deg,
+  landClean: 30 * deg,
+  landSketchy: 50 * deg,
   downslope: -3 * deg,
   upslope: 3 * deg,
   huckImpact: 18,
@@ -49,18 +56,30 @@ export const T = {
   rampMin: 4, // m of landing ramp from the deck edge to the sweet spot…
   rampShare: 0.15, // …or this share of the lip-to-deck distance, whichever is longer
   rampOver: 0.45, // the landing ramp runs this fraction of the jump length past the sweet spot
-  steer: 0.3, // lip magnetism: takeoff speed may be nudged by up to this fraction
+  steer: 0.3, // lip magnetism: slow takeoffs may be helped along by up to this fraction
+  steerDeep: 0.2, // …fading to this much help by steerDeepAt, so deep gaps need real speed
+  steerDeepAt: 3000,
+  steerSlow: 0.6, // …and fast ones held back by up to this, so speed can never overshoot the ramp
+  // High lines: one-way decks above the run-out, reached with a perfect pop
+  deckFrom: 400, // m before the first one
+  deckChance: 0.7,
+  deckSpeed: 14, // m/s needed at the lip
+  deckPoints: 1000,
   rampOverMax: 3,
   climbBack: 0.6, // share of a landing's drop the run-out climbs back (1 = level trail, 0 = pure descent) // …but no more than this many metres, so landings don't turn into long speed-giving descents
   // Scoring and Flow (spec §5.6–5.7)
   flowMax: 5,
   flowScore: 0.5, // score multiplier per Flow level
-  flowSpeed: 1, // m/s of extra speed cap per Flow level
   flowDecay: 4, // s grounded without landing a trick before Flow drops a level
   grabPointsPerTenth: 60,
   perfectPopPoints: 150,
   catchWindow: 0.15, // s either side of the apex to release a No-Hander for Catch-and-Release
   slowmoAir: 1.2,
+  // Snags: the first mistake costs Flow, another within the window ends the run
+  snagWindow: [10, 25],
+  snagFull: 2500, // m by which the window has grown to its longest
+  snagSpeed: 10, // m/s PJ remounts at, or…
+  snagPace: 1, // …this multiple of the speed the trail was designed for there, whichever is faster
   // Deep water (going further pays; docs/specs/2026-09-23-deep-water-omens.md)
   milestoneBonus: 500,
   depthMultStep: 0.1,

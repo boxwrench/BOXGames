@@ -20,6 +20,18 @@ export interface Jump {
   /** Where the reference rider lands: the sweet spot of the landing ramp. */
   landX: number;
   aim?: JumpAim;
+  /** Last x of the landing ramp's steep part: fast riders are steered no farther than this. */
+  rampEnd?: number;
+  /** The high line above this jump's run-out, if it has one. */
+  deck?: Deck;
+}
+export type DeckKind = "dock" | "log" | "boat";
+/** A one-way platform: PJ lands on it from above, passes through it from below, and rolls off its end onto the trail. */
+export interface Deck {
+  kind: DeckKind;
+  x0: number;
+  x1: number;
+  line: Track;
 }
 export interface Section {
   kind: SectionKind;
@@ -31,6 +43,13 @@ export class Track {
   readonly knots: Knot[] = [];
   readonly sections: Section[] = [];
   readonly jumps: Jump[] = [];
+  /** Riding speed the trail was designed around, by whole metre (gaps are where the reference rider was in the air). */
+  readonly pace: number[] = [];
+  /** Design speed at x, or the next metre that has one. */
+  paceAt(x: number) {
+    for (let i = Math.max(0, Math.floor(x)); i < this.pace.length; i++) if (this.pace[i]) return this.pace[i];
+    return undefined;
+  }
   get end() {
     return this.knots.at(-1)?.x ?? 0;
   }

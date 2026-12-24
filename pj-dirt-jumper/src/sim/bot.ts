@@ -10,7 +10,7 @@ export function botActions(r: Rider, track: Track, popAt: number = T.botPopAt): 
   const jump = track.nextJump(r.x),
     toLip = jump ? jump.lipX - r.x : Infinity;
   if (toLip <= T.lipFace) return { ...NO_ACTIONS, pump: popAt < 0 || toLip / Math.max(r.v, 1) > popAt };
-  return { ...NO_ACTIONS, pump: track.slopeAt(r.x) < 0 };
+  return { ...NO_ACTIONS, pump: track.slopeAt(r.x) < -0.05 && (r.pump ? r.stroke > 0 : r.stroke > 0.3) };
 }
 /** The bot, plus a Superman held early in any air long enough to let go of it well before touchdown. */
 export function stuntActions(r: Rider, track: Track): Actions {

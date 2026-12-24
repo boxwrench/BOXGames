@@ -20,13 +20,16 @@ npm run build
 
 | | Keyboard | Touch | Gamepad |
 |---|---|---|---|
-| Pump (hold on downslopes) | Space (or S) | hold left half | A |
+| Pump (push down a slope, then let go; holding on slows you) | Space (or S) | hold left half | A |
 | Pop (let go on the lip) | release Space | lift thumb | release A |
+| Dive (let go to float) | hold Space in the air | hold still in the air | hold A |
 | Backflip / frontflip | ← / → (A / D) | drag the held thumb left / right in the air | left stick |
 | Superman / Tailwhip / No-Hander | ↑ / ↓ / ↑+↓ together (J / K / L) | 🐟 🎣 🐠 buttons | X / Y / B |
 | Restart | R / Enter | button | — |
 
-Land with the bike lined up with the slope; let go of grabs before touchdown. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` adds grabs).
+Land with the bike lined up with the slope; let go of grabs before touchdown. A perfect pop with speed can reach a **high line** (dock, log or boat). The first crash or stall is a **snag**: PJ loses Flow and rides on, but another before the frayed line mends (10–25 s) ends the run. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` adds grabs).
+
+**Trick Lines** is in progress: stage 1 (riding and snags) is in; tricks and combos, then casting and playable omens, come next. Design: [docs/specs](docs/specs/2026-12-24-trick-lines-design.md).
 
 ## Deep water
 
@@ -50,6 +53,6 @@ and is versioned by their content, so each deploy reaches players on their next 
 
 `node scripts/mobile.mjs` (dev server running) drives emulated phones and a tablet in portrait and landscape with real
 touch events: title and results fit on screen, SEND IT / SEND IT AGAIN taps work, the pump pad, drag-to-flip and grab
-buttons respond, HUD controls don't overlap. Slow devices step the render resolution down automatically, then drop
+buttons respond, HUD controls don't overlap. Name devices to check only those (`node scripts/mobile.mjs "Pixel 7"`). Slow devices step the render resolution down automatically, then drop
 shadows (`src/render/quality.ts`). Audio and speech unlock on the first tap, including iOS Safari.
 

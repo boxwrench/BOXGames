@@ -79,6 +79,11 @@ export class Score {
     if (points && (!this.best || points > this.best.points)) this.best = result;
     return result;
   }
+  /** A snag: all Flow gone. */
+  snag() {
+    this.flow = 0;
+    this.grounded = 0;
+  }
   /** Points from outside the trick system: depth milestones, omen bonuses, fish caught. */
   award(points: number) {
     this.airPoints += Math.round(points);

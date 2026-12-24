@@ -9,7 +9,9 @@ const root = join(homedir(), ".cache/ms-playwright"),
   dir = readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort().at(-1);
 mkdirSync("smoke-out", { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? join(root, dir, "chrome-linux64/chrome"), args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const DEVICES = ["iPhone SE", "iPhone 14", "iPhone 14 landscape", "Pixel 7", "Pixel 7 landscape", "Galaxy S9+ landscape", "iPad (gen 7)"],
+const ALL = ["iPhone SE", "iPhone 14", "iPhone 14 landscape", "Pixel 7", "Pixel 7 landscape", "Galaxy S9+ landscape", "iPad (gen 7)"],
+  // Name devices to check only those, so groups can run side by side: node scripts/mobile.mjs "Pixel 7" "iPhone SE"
+  DEVICES = process.argv.length > 2 ? process.argv.slice(2) : ALL,
   problems = [],
   sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const name of DEVICES) {
@@ -59,6 +61,7 @@ for (const name of DEVICES) {
         ["pad", ".pad i"],
         ["grabs", ".grabs"],
         ["tip", ".tip"],
+        ["song", ".nowplaying"],
       ].map(([k, sel]) => {
         const r = document.querySelector(sel).getBoundingClientRect();
         return [k, { x: r.x, y: r.y, w: r.width, h: r.height }];
@@ -73,12 +76,16 @@ for (const name of DEVICES) {
     ["tip", "score"],
     ["flow", "grabs"],
     ["tip", "stats"],
+    ["tip", "flow"],
+    ["tip", "song"],
   ])
     if (rects[a].w && rects[b].w && overlap(rects[a], rects[b])) fail(`${a} overlaps ${b}`);
+  // Waits for the game to respond (up to 4 s), however slowly the emulator draws.
+  const responds = (check) => page.waitForFunction(check, null, { timeout: 4000 }).then(() => true, () => false);
   // Touch: hold the pad to pump (preload charges), let go; drag while airborne to spin; hold a grab button.
   const padAt = { x: vp.width * 0.25, y: vp.height * 0.6 };
   await touch("touchStart", padAt.x, padAt.y);
-  await sleep(500);
+  await responds(() => window.game.rider.pump || window.game.rider.state !== "riding");
   const held = await page.evaluate(() => ({ pump: window.game.rider.pump, preload: window.game.rider.preload, state: window.game.rider.state }));
   await touch("touchEnd");
   if (held.state === "riding" && !(held.pump || held.preload > 0)) fail(`holding the pad didn't pump ${JSON.stringify(held)}`);
@@ -90,15 +97,56 @@ for (const name of DEVICES) {
   await launch();
   await touch("touchStart", padAt.x, padAt.y);
   await touch("touchMove", padAt.x - 90, padAt.y);
-  await sleep(250);
-  const spun = await page.evaluate(() => Math.abs(window.game.rider.omega) > 1 || Math.abs(window.game.rider.spun) > 0.2);
+  const spun = await responds(() => Math.abs(window.game.rider.omega) > 1 || Math.abs(window.game.rider.spun) > 0.2);
   await touch("touchEnd");
   await launch();
   const g = await center("[data-grab]");
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: g.x, y: g.y, id: 2 }] });
-  await sleep(250);
-  const grabbed = await page.evaluate(() => window.game.rider.grab === 0);
+  const grabbed = await responds(() => window.game.rider.grab === 0);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  // A still, held thumb dives; the same thumb dragged is a flip and must not dive.
+  const fall = async (drag) => {
+    await launch();
+    await touch("touchStart", padAt.x, padAt.y);
+    if (drag) await touch("touchMove", padAt.x - 90, padAt.y);
+    await page.evaluate(() => Object.assign(window.game.rider, { y: window.game.rider.y + 60, airTime: 0.3, vy: 0 }));
+    const g = await page.evaluate(async () => {
+      const r = window.game.rider, t0 = r.airTime, v0 = r.vy;
+      await new Promise((d) => setTimeout(d, 400));
+      return (v0 - r.vy) / (r.airTime - t0);
+    });
+    await touch("touchEnd");
+    return g;
+  };
+  const dive = await fall(false), flip = await fall(true);
+  if (!(dive > 13)) fail(`holding still in the air didn't dive (gravity ${dive})`);
+  if (!(flip < 10)) fail(`dragging to flip dived too (gravity ${flip})`);
+  // The first crash is a snag: PJ tumbles, then rides on with no results screen; restarting mid-tumble is clean.
+  await page.evaluate(() => window.game.reset());
+  await sleep(700);
+  await page.evaluate(() => window.game.crash(false));
+  await sleep(500);
+  await page.screenshot({ path: `smoke-out/mobile-${slug}-snag.png` });
+  await page.waitForFunction(() => ["riding", "air"].includes(window.game.rider.state), null, { timeout: 20000 }).catch(() => fail("never got back on after a snag"));
+  if (await page.locator("[data-end]:not(.hidden)").count()) fail("a snag showed the results screen");
+  if (!(await page.locator(".snagline.show").count())) fail("no frayed-line warning after a snag");
+  await sleep(500);
+  const seen = await page.evaluate(() => { const g = window.game, p = g.screen(g.rider.x, g.rider.y); return p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; });
+  if (!seen) fail("PJ is off screen after getting back on");
+  await page.screenshot({ path: `smoke-out/mobile-${slug}-remount.png` });
+  await page.evaluate(() => { const g = window.game; g.reset(); g.crash(false); g.reset(); });
+  await sleep(1500);
+  if (await page.evaluate(() => window.game.snags.left > 0 || window.game.riderView.yard)) fail("restarting mid-tumble left the tumble behind");
+  // A high line, so the art can be reviewed.
+  await page.evaluate(() => {
+    const g = window.game; g.reset(); g.gen.ensure(4000);
+    const j = g.gen.track.jumps.find((j) => j.deck), r = g.rider;
+    Object.assign(r, { x: j.deck.x0 + 2, deck: j.deck, v: 12, state: "riding" }); g.cam.snap();
+  });
+  await sleep(350);
+  await page.screenshot({ path: `smoke-out/mobile-${slug}-highline.png` });
+  await page.evaluate(() => { window.game.reset(); });
+  await sleep(200);
   const fps = await page.evaluate(
     () =>
       new Promise((done) => {

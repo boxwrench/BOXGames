@@ -1,5 +1,5 @@
 import { mulberry32 } from "../rng";
-import { Track, type Jump, type JumpKind } from "./track";
+import { Track, type DeckKind, type Jump, type JumpKind } from "./track";
 import { tierAt } from "./tiers";
 import { createRider, step, type Grade, type Rider } from "../sim/rider";
 import { botActions } from "../sim/bot";
@@ -36,9 +36,12 @@ export class TrackGen {
   failures = 0;
   readonly landings: { lipX: number; x: number; grade: Grade }[] = [];
   private readonly rand: () => number;
+  /** Its own dice, so high lines never change the trail underneath. */
+  private readonly deckRand: () => number;
   private refLip = NaN;
   constructor(seed: number) {
     this.rand = mulberry32(seed);
+    this.deckRand = mulberry32(seed ^ 0x5ec7dec);
     this.track.add({ x: 0, y: 6, m: 0 });
     this.section("runin", [
       [12, -3, -0.45],
@@ -75,7 +78,8 @@ export class TrackGen {
   private advance(x: number) {
     const r = this.ref,
       dt = 1 / T.simHz;
-    for (let i = 0; i < 120 * T.simHz && r.x < x; i++)
+    for (let i = 0; i < 120 * T.simHz && r.x < x; i++) {
+      if (r.state === "riding") this.track.pace[Math.floor(r.x)] = r.v;
       for (const e of step(r, botActions(r, this.track), this.track, dt)) {
         if (e.type === "takeoff") this.refLip = r.x;
         if (e.type === "land") this.landings.push({ lipX: this.refLip, x: r.x, grade: e.grade });
@@ -84,6 +88,24 @@ export class TrackGen {
           Object.assign(r, { state: "riding", v: 10, y: this.track.heightAt(r.x), pitch: this.track.angleAt(r.x), stall: 0, wobble: 0 });
         }
       }
+    }
+  }
+  /** A high line from just past the ramp to the end of the run-out, where it meets the trail at the trail's own angle. */
+  private deck(jump: Jump) {
+    const x0 = jump.rampEnd! + 1,
+      x1 = this.track.end - 0.01,
+      length = x1 - x0,
+      top = this.track.heightAt(jump.landX) + 0.9,
+      end = this.track.heightAt(x1);
+    if (length < 9) return;
+    const line = new Track(),
+      kinds: DeckKind[] = ["dock", "log", "boat"];
+    // Tilted down where PJ lands, flat along the middle, then easing onto the trail.
+    line.add({ x: x0, y: top, m: -0.7 });
+    line.add({ x: x0 + 4, y: top - 1.6, m: -0.15 });
+    line.add({ x: x1, y: end, m: 0 });
+    for (let x = x0; x < x1 - 2; x += 0.5) if (line.heightAt(x) < this.track.heightAt(x) + 0.4) return;
+    jump.deck = { kind: kinds[Math.floor(this.deckRand() * kinds.length)], x0, x1, line };
   }
   /** 2–4 rollers: crest and trough knots with zero slope give a smooth wave. */
   private rollers() {
@@ -162,8 +184,10 @@ export class TrackGen {
         [xE + 3 + Math.max(8, 3.5 * T.climbBack * (base - yEnd)), yEnd + T.climbBack * (base - yEnd), 0],
       );
       jump.landX = xL;
+      jump.rampEnd = xL + (xE - xL) * 0.85;
     }
     for (const [x, y, mm] of points) this.track.add({ x, y, m: mm });
+    if (jump.aim && lipX > T.deckFrom && this.deckRand() < T.deckChance) this.deck(jump);
     this.track.sections.push({ kind, x0, x1: this.track.end });
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { Track } from "../track/track";
+import type { Deck, Track } from "../track/track";
 import { mulberry32 } from "../rng";
 import { softTexture } from "./fx";
 const CHUNK = 40,
@@ -13,6 +13,9 @@ const rockMat = new THREE.MeshStandardMaterial({ color: "#7a6478", roughness: 0.
 const woodMat = new THREE.MeshStandardMaterial({ color: "#8a5a36", roughness: 0.9 });
 const pineMat = new THREE.MeshStandardMaterial({ color: "#244a33", roughness: 0.95, flatShading: true });
 const lipWood = new THREE.MeshStandardMaterial({ color: "#d9a066", roughness: 0.7 });
+const deckWood = ["#c08a55", "#a87445"].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+const hullMat = new THREE.MeshStandardMaterial({ color: "#efe3d0", roughness: 0.4 });
+const stripeMat = new THREE.MeshStandardMaterial({ color: "#ff4fa3", roughness: 0.4 });
 const lipEdge = new THREE.MeshStandardMaterial({ color: "#fff1c9", emissive: "#ffd27a", emissiveIntensity: 0.6 });
 const poleMat = new THREE.MeshStandardMaterial({ color: "#f4f0e6" });
 const flagMats = [new THREE.MeshBasicMaterial({ color: "#ff4fa3", side: THREE.DoubleSide }), new THREE.MeshBasicMaterial({ color: "#c6ff3d", side: THREE.DoubleSide })];
@@ -204,6 +207,49 @@ export class TrackView {
       g.add(bush);
     }
     for (const jump of this.track.jumps) if (jump.lipX >= x0 && jump.lipX < x0 + CHUNK) g.add(this.lip(jump.lipX));
+    for (const { deck } of this.track.jumps) if (deck && deck.x0 >= x0 && deck.x0 < x0 + CHUNK) g.add(this.deck(deck));
+    return g;
+  }
+  /** A high line: a plank dock on posts, a mossy log, or a bass boat somebody parked very badly. */
+  private deck({ kind, x0, x1, line }: Deck) {
+    const g = new THREE.Group(),
+      n = Math.max(2, Math.ceil((x1 - x0) / 0.8));
+    for (let k = 0; k < n; k++) {
+      const a = x0 + ((x1 - x0) * k) / n,
+        b = x0 + ((x1 - x0) * (k + 1)) / n,
+        mid = (a + b) / 2,
+        y = line.heightAt(mid),
+        angle = line.angleAt(mid),
+        length = (b - a) / Math.cos(angle),
+        gap = y - this.track.heightAt(mid),
+        // Pieces thin out toward the end, where the deck meets the trail.
+        thick = Math.min(kind === "dock" ? 0.14 : kind === "log" ? 0.8 : 0.7, Math.max(0.06, gap - 0.05)),
+        piece = new THREE.Mesh(unitBox, kind === "dock" ? deckWood[k % 2] : kind === "log" ? woodMat : hullMat);
+      piece.scale.set(kind === "dock" ? length * 0.9 : length * 1.03, thick, kind === "dock" ? 2.6 : 1.9);
+      piece.position.set(mid, y - thick / 2, 0);
+      piece.rotation.z = angle;
+      piece.castShadow = piece.receiveShadow = true;
+      g.add(piece);
+      if (kind !== "dock") {
+        const top = new THREE.Mesh(unitBox, kind === "log" ? tuftMat : stripeMat);
+        top.scale.set(length * 1.03, 0.07, kind === "log" ? 1.5 : 1.96);
+        top.position.set(mid, y - (kind === "log" ? 0.02 : 0.2), 0);
+        top.rotation.z = angle;
+        g.add(top);
+      }
+      if (gap > 0.7 && k % 3 === 0)
+        for (const z of [-1.1, 1.1]) {
+          const post = new THREE.Mesh(unitBox, woodMat);
+          post.scale.set(0.16, gap, 0.16);
+          post.position.set(mid, y - gap / 2 - 0.08, z);
+          post.castShadow = true;
+          g.add(post);
+        }
+    }
+    const edge = new THREE.Mesh(unitBox, lipEdge);
+    edge.scale.set(0.14, 0.14, 2.6);
+    edge.position.set(x0, line.heightAt(x0), 0);
+    g.add(edge);
     return g;
   }
   /** A wooden lip plank with a glowing edge and two flags, so riders can see exactly where to pop. */

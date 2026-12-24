@@ -1,4 +1,4 @@
-import type { Jump, Track } from "../track/track";
+import type { Deck, Jump, Track } from "../track/track";
 import { T } from "../tuning";
 export interface Actions {
   pump: boolean;
@@ -13,6 +13,8 @@ export type BailReason = "cased" | "huck" | "sideways";
 export type Trick = { kind: "flip"; dir: "back" | "front"; n: number } | { kind: "grab"; grab: number; seconds: number; releasedAt: number };
 export type SimEvent =
   | { type: "stalled" }
+  | { type: "pump"; gain: number }
+  | { type: "deck"; deck: Deck }
   | { type: "pop"; perfect: boolean }
   | { type: "takeoff"; speed: number }
   | { type: "flip"; dir: "back" | "front"; total: number }
@@ -24,6 +26,8 @@ export interface Rider {
   y: number;
   /** Speed along the surface while riding, m/s. */
   v: number;
+  /** Horizontal speed the lip took off PJ to fit the ramp, given back on landing. */
+  heldBack: number;
   /** Velocity while airborne, m/s. */
   vx: number;
   vy: number;
@@ -38,6 +42,11 @@ export interface Rider {
   distance: number;
   pump: boolean;
   preload: number;
+  /** Seconds of push left in the legs, and the speed this press has added so far. */
+  stroke: number;
+  gained: number;
+  /** The high line PJ is riding, if any. */
+  deck?: Deck;
   stall: number;
   /** Seconds of post-Sketchy wobble left (no pumping). */
   wobble: number;
@@ -56,14 +65,13 @@ export interface Rider {
   /** Air time of the top of the arc (NaN until reached). */
   apexTime: number;
   airTime: number;
-  /** Flow level 0…5 (set by the score): raises the pump/landing speed cap. */
-  flow: number;
   state: RiderState;
 }
 export const createRider = (): Rider => ({
   x: 2,
   y: 0,
   v: T.startSpeed,
+  heldBack: 0,
   vx: 0,
   vy: 0,
   pitch: 0,
@@ -73,6 +81,9 @@ export const createRider = (): Rider => ({
   distance: 0,
   pump: false,
   preload: 0,
+  stroke: T.pumpStroke,
+  gained: 0,
+  deck: undefined,
   stall: 0,
   wobble: 0,
   pop: 0,
@@ -85,7 +96,6 @@ export const createRider = (): Rider => ({
   grabRelease: [NaN, NaN, NaN],
   apexTime: NaN,
   airTime: 0,
-  flow: 0,
   state: "riding",
 });
 const TAU = Math.PI * 2;
@@ -93,7 +103,6 @@ export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 /** Adds a rider-made speed change: gains stop at maxSpeed (never cutting speed gravity already gave), losses always apply. */
 const boost = (v: number, dv: number, cap: number) => (dv > 0 ? Math.max(v, Math.min(cap, v + dv)) : v + dv);
-const speedCap = (r: Rider) => T.maxSpeed + r.flow * T.flowSpeed;
 /** Advances the rider by dt and reports what happened (spec §5). */
 export function step(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   if (r.state === "riding") return ride(r, a, track, dt);
@@ -115,7 +124,9 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.preload = a.pump ? Math.min(1, r.preload + dt / T.preloadSeconds) : 0;
   r.pump = a.pump;
   r.wobble = Math.max(0, r.wobble - dt);
-  const slope = track.slopeAt(r.x),
+  if (r.deck && r.x >= r.deck.x1) r.deck = undefined;
+  const surface = r.deck?.line ?? track,
+    slope = surface.slopeAt(r.x),
     norm = Math.sqrt(1 + slope * slope),
     sin = slope / norm,
     cos = 1 / norm;
@@ -123,8 +134,19 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   // On a lip face, holding pump only loads the pop; while wobbling, PJ can't pump. Pumping can't push past maxSpeed,
   // but gravity can carry PJ faster (up to hardSpeed), so descents and climbs trade speed without losing it.
   // Pumping the flats also claws back a share of the rolling losses: a little help, never a free ride.
-  if (a.pump && toLip > T.lipFace && !r.wobble)
-    r.v = boost(r.v, (T.pumpGain * -sin * T.curvatureFactor + T.pumpPush * (T.rollingResistance + T.drag * r.v * r.v)) * dt, speedCap(r));
+  // One press is one push: it runs out, then holding on only drags until PJ lets go.
+  if (a.pump && toLip > T.lipFace && !r.wobble) {
+    if (r.stroke > 0) {
+      const before = r.v;
+      r.v = boost(r.v, (T.pumpGain * -sin * T.curvatureFactor + T.pumpPush * (T.rollingResistance + T.drag * r.v * r.v)) * dt, T.maxSpeed);
+      r.gained += r.v - before;
+      r.stroke = Math.max(0, r.stroke - dt);
+    } else r.v -= T.pumpTire * dt;
+  } else if (!a.pump) {
+    if (r.gained >= T.pumpGood) events.push({ type: "pump", gain: r.gained });
+    r.gained = 0;
+    r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
+  }
   r.v = clamp(r.v, 0, T.hardSpeed);
   const nx = r.x + r.v * cos * dt;
   r.distance += r.v * dt;
@@ -135,11 +157,13 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
       boost = manual ? r.pop : T.autoPop,
       y = track.heightAt(jump.lipX),
       vx = r.v * Math.cos(angle),
-      vy = r.v * Math.sin(angle) + boost;
+      vy = r.v * Math.sin(angle) + boost,
+      flown = steer(jump, jump.lipX, y, vx, vy, track, manual && r.pop > T.popBoost);
     Object.assign(r, {
       x: jump.lipX,
       y,
-      vx: steer(jump, jump.lipX, y, vx, vy),
+      vx: flown,
+      heldBack: Math.max(0, vx - flown),
       vy,
       pitch: angle,
       omega: 0,
@@ -156,14 +180,17 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
       lipX: jump.lipX,
       popped: manual,
       stall: 0,
+      gained: 0,
+      deck: undefined,
       state: "air",
     } satisfies Partial<Rider>);
     events.push({ type: "takeoff", speed: r.v });
     return events;
   }
   r.x = nx;
-  r.y = track.heightAt(nx);
-  r.pitch = track.angleAt(nx);
+  const on = r.deck && nx < r.deck.x1 ? r.deck.line : track;
+  r.y = on.heightAt(nx);
+  r.pitch = on.angleAt(nx);
   if (r.popLip < r.x) {
     r.pop = 0;
     r.popLip = NaN;
@@ -176,16 +203,33 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   return events;
 }
 /**
- * Lip magnetism: nudges horizontal speed (never lift) by up to ±T.steer so an arc starting at (x0, y0) comes down on the
- * jump's sweet spot. Lift still decides airtime (and so tricks) and the landing angle (M2 deviation 5).
+ * Lip magnetism: adjusts horizontal speed (never lift) so an arc from (x0, y0) comes down on the landing ramp, at the
+ * point nearest PJ's natural arc: faster riders land farther along it but never past it. A perfect pop with speed is
+ * sent to the jump's high line instead. Lift still decides airtime (and so tricks) and the landing angle.
  */
-export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number) {
+export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number, track: Track, high = false) {
   const aim = jump.aim;
   if (!aim) return vx;
-  const disc = vy * vy + 2 * T.airGravity * (y0 - aim.landY);
-  if (disc < 0) return vx;
-  const t = (vy + Math.sqrt(disc)) / T.airGravity;
-  return clamp((jump.landX - x0) / t, vx * (1 - T.steer), vx * (1 + T.steer));
+  /** Horizontal speed that brings the arc down at (x, y). */
+  const need = (x: number, y: number) => {
+    const disc = vy * vy + 2 * T.airGravity * (y0 - y);
+    return disc < 0 ? NaN : ((x - x0) * T.airGravity) / (vy + Math.sqrt(disc));
+  };
+  if (high && jump.deck && Math.hypot(vx, vy) >= T.deckSpeed) {
+    const x = jump.deck.x0 + 1.5,
+      v = need(x, jump.deck.line.heightAt(x));
+    if (v <= vx * (1 + T.steer)) return v;
+  }
+  let best = vx;
+  const help = T.steer + (T.steerDeep - T.steer) * Math.min(1, jump.lipX / T.steerDeepAt),
+    end = jump.rampEnd ?? jump.landX;
+  for (let i = 0; i <= 8; i++) {
+    const x = jump.landX + ((end - jump.landX) * i) / 8,
+      v = need(x, i ? track.heightAt(x) : aim.landY);
+    if (Number.isNaN(v)) return vx;
+    if (i === 0 || Math.abs(v - vx) < Math.abs(best - vx)) best = v;
+  }
+  return clamp(best, vx * (1 - T.steerSlow), vx * (1 + help));
 }
 function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   const events: SimEvent[] = [];
@@ -194,11 +238,18 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     r.vy += Math.max(0, T.popBoost * r.preload - T.autoPop);
     r.popped = true;
     const jump = track.nextJump(r.lipX);
-    if (jump) r.vx = steer(jump, r.x, r.y, r.vx, r.vy);
+    if (jump) {
+      const vx = r.vx + r.heldBack;
+      r.vx = steer(jump, r.x, r.y, vx, r.vy, track);
+      r.heldBack = Math.max(0, vx - r.vx);
+    }
     events.push({ type: "pop", perfect: false });
   }
   r.pump = a.pump;
   r.airTime += dt;
+  // A still, held thumb tucks PJ into a dive; letting go floats. Legs recover in the air.
+  const g = T.airGravity * (a.pump && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
+  if (!a.pump) r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
   const held = a.grab.findIndex(Boolean);
   if (r.grab >= 0 && held !== r.grab) r.grabRelease[r.grab] = r.airTime;
   r.grab = held;
@@ -222,16 +273,22 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   const rising = r.vy > 0;
   // Exact for constant gravity, so the flight matches the parabola jumps are designed around.
   r.x += r.vx * dt;
-  r.y += (r.vy - 0.5 * T.airGravity * dt) * dt;
-  r.vy -= T.airGravity * dt;
+  const wasX = r.x - r.vx * dt,
+    wasY = r.y;
+  r.y += (r.vy - 0.5 * g * dt) * dt;
+  r.vy -= g * dt;
   r.distance += Math.hypot(r.vx, r.vy) * dt;
   if (rising && r.vy <= 0 && Number.isNaN(r.apexTime)) r.apexTime = r.airTime;
-  const ground = track.heightAt(r.x);
+  // Decks only catch PJ from above.
+  const deck = track.nextJump(r.lipX)?.deck,
+    onDeck = deck && r.x >= deck.x0 && r.x < deck.x1 && r.y <= deck.line.heightAt(r.x) && wasY >= deck.line.heightAt(Math.max(wasX, deck.x0)) - 0.05,
+    surface = onDeck ? deck.line : track,
+    ground = surface.heightAt(r.x);
   if (r.y > ground) return events;
   r.y = ground;
-  const angle = track.angleAt(r.x),
+  const angle = surface.angleAt(r.x),
     err = Math.abs(wrapAngle(r.pitch - angle)),
-    along = r.vx * Math.cos(angle) + r.vy * Math.sin(angle),
+    along = (r.vx + r.heldBack) * Math.cos(angle) + r.vy * Math.sin(angle),
     impact = r.vx * Math.sin(angle) - r.vy * Math.cos(angle);
   let bail: BailReason | undefined;
   if (err > T.landSketchy) bail = "sideways";
@@ -259,16 +316,20 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   });
   Object.assign(r, {
     // Landing any trick kicks a little extra speed in: stunts get you speed.
-    v: clamp(boost(Math.max(0, along), T.landSpeed[grade] + (tricks.length ? T.trickSpeed : 0), speedCap(r)), 0, T.hardSpeed),
+    // A perfect landing gives back everything the lip held back or the impact took.
+    v: clamp(boost(grade === "perfect" ? Math.hypot(r.vx + r.heldBack, r.vy) : Math.max(0, along), T.landSpeed[grade] + (tricks.length ? T.trickSpeed : 0), T.maxSpeed), 0, T.hardSpeed),
     wobble: grade === "sketchy" ? T.wobbleSeconds : 0,
     pitch: angle,
     omega: 0,
     grab: -1,
     grabBlend: 0,
     preload: 0,
+    gained: 0,
+    deck: onDeck ? deck : undefined,
     stall: 0,
     state: "riding",
   } satisfies Partial<Rider>);
   events.push({ type: "land", grade, tricks, airTime: r.airTime, angleError: err, apexTime: r.apexTime });
+  if (onDeck) events.push({ type: "deck", deck });
   return events;
 }

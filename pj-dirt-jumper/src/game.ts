@@ -22,12 +22,13 @@ import { Omens } from "./weird/omens";
 import { PikeminnowRocket } from "./weird/rocket";
 import { Quality } from "./render/quality";
 import { dropPoint, dropRider } from "./sim/slipstream";
+import { recover, Snags } from "./sim/snag";
 import { T } from "./tuning";
 import { wadeQuote } from "./wade";
 import wadePhoto from "./assets/wade.webp";
 const TIPS: Record<BailReason | "stalled", string> = {
-  stalled: "Pump the downslopes to keep your speed.",
-  cased: "Too short. Pump harder and pop the lip.",
+  stalled: "Push on the downslopes, then let go. Holding on slows you down.",
+  cased: "Too short. Let go to float farther, and pop the lip.",
   huck: "Overshot onto the flat. Line up with the landing.",
   sideways: "Line the bike up with the landing before you touch down.",
 };
@@ -77,6 +78,9 @@ export class Game {
   private freeze = 0;
   private apexDone = false;
   private bailClock = -1;
+  /** Forgives one mistake at a time; `snagged` while PJ tumbles before getting back on. */
+  private snags = new Snags();
+  private snagged = false;
   private bailReason: BailReason = "sideways";
   private bailLine = "";
   private frozen = false;
@@ -160,6 +164,8 @@ export class Game {
     this.backY = NaN;
     this.hitstop = this.slowmo = this.freeze = 0;
     this.bailClock = -1;
+    this.snags = new Snags();
+    this.snagged = false;
     this.frozen = this.ended = false;
     this.perfectStreak = 0;
     this.chatterIn = 12 + Math.random() * 8;
@@ -210,6 +216,7 @@ export class Game {
         this.riderView.absorb(0.5 + 0.3 * k);
         this.fx.dust(at, Math.round(8 + 10 * k), { size: 1.4, spread: 2, rise: 0.8, life: 1.2 });
         this.fx.clods(at, 8, V2.set(r.v * 0.3, 2.5), 3, "#b06a35");
+        this.buzz(e.grade === "perfect" ? 30 : 10);
         if (e.grade === "perfect") {
           this.hitstop = 0.09;
           this.cam.punch(9, 0.35);
@@ -258,9 +265,27 @@ export class Game {
         }
         break;
       }
+      case "pump": {
+        if (this.mode !== "play") break;
+        const sp = this.screen(r.x, r.y + 1.8);
+        this.hud.floater(`PUMP! +${Math.max(1, Math.round(e.gain * 3.6))}`, sp.x, sp.y, false);
+        this.buzz(12);
+        break;
+      }
+      case "deck": {
+        const points = Math.round(T.deckPoints * this.director.mult);
+        this.score.award(points);
+        this.hud.callout(this.lines.pick("highLine", this.depth), "", "trick", `+${points.toLocaleString("en-US")}`);
+        this.fx.sparks(at.clone().setY(r.y + 0.5), 24, "#ffe7a0");
+        this.sound.play("reel");
+        break;
+      }
       case "bail":
+        this.snagged = this.mode === "play" && this.snags.mistake(r.distance) === "snag";
+        if (this.snagged) this.score.snag();
+        this.buzz(this.snagged ? [40, 40, 40] : 180);
         this.bailReason = e.reason;
-        this.bailLine = this.lines.pick(e.reason, this.depth);
+        this.bailLine = this.lines.pick(this.snagged ? "snag" : e.reason, this.depth);
         this.sound.speak(this.bailLine, "hype");
         this.perfectStreak = 0;
         this.riderView.yardSale({ vx: r.vx, vy: r.vy }, this.stage.scene, Math.sign(r.vx) || 1);
@@ -273,10 +298,38 @@ export class Game {
         this.bailClock = 0;
         break;
       case "stalled":
+        if (this.mode === "play" && this.snags.mistake(r.distance) === "snag") {
+          // Dad Bluegill gives PJ a shove.
+          this.score.snag();
+          this.remount();
+          this.dadAt = this.clock;
+          this.omens.dad(this.lines.pick("shove", this.depth));
+          this.cam.punch(8, 0.3);
+          this.sound.play("whoosh");
+          this.buzz(60);
+          break;
+        }
         this.sound.play("stall");
         this.endRun("stalled", this.lines.pick("stalled", this.depth));
         break;
     }
+  }
+  /** Vibration, on devices that have it (iPhones don't let web pages). */
+  private buzz(pattern: number | number[]) {
+    if (this.mode === "play" && !this.autopilot) navigator.vibrate?.(pattern);
+  }
+  /** Back on the bike after a snag, rolling. */
+  private remount() {
+    const r = this.rider;
+    this.riderView.reassemble();
+    recover(r, this.gen.track);
+    this.prev = { x: r.x, y: r.y, pitch: r.pitch };
+    this.acc = 0;
+    this.trail.clear();
+    this.snagged = this.frozen = false;
+    this.bailClock = -1;
+    this.freeze = 0;
+    this.fx.dust(V.set(r.x, r.y, 0.3), 12, { size: 1.4, spread: 1.6, rise: 1, life: 0.9 });
   }
   /** Milestones reached this run: deeper runs unlock weirder lines. */
   private get depth() {
@@ -390,9 +443,10 @@ export class Game {
     this.hud.omen(o.title, kind === "proudBluegill" ? "" : o.line, kind === "bassGod" || kind === "bassSon");
     this.startOmen(kind, o.duration);
   }
-  /** Test hook: wipe out right now (smoke tests use it to capture the yard sale). */
-  crash() {
+  /** Test hook: wipe out right now, ending the run unless `final` is false (then it's an ordinary mistake). */
+  crash(final = true) {
     if (this.rider.state !== "riding" && this.rider.state !== "air") return;
+    if (final) this.snags.left = this.snags.total = 1;
     this.rocket.stop();
     this.towWarp = 0;
     if (this.rider.state === "riding") Object.assign(this.rider, { vx: this.rider.v, vy: 3 });
@@ -571,10 +625,10 @@ export class Game {
     }
     while (this.acc >= dt) {
       this.prev = { x: r.x, y: r.y, pitch: r.pitch };
-      r.flow = this.score.flow;
       const actions = this.autopilot === "tricks" ? stuntActions(r, track) : this.autopilot ? botActions(r, track) : this.input.actions();
       this.wasGrabbing = r.grabBlend > 0;
       for (const e of step(r, actions, track, dt)) this.handle(e);
+      if (r.state === "riding" || r.state === "air") this.snags.tick(dt);
       if (r.state === "riding" || r.state === "air") this.score.tick(dt, r.state === "riding", r.distance);
       this.acc -= dt;
     }
@@ -624,15 +678,19 @@ export class Game {
     this.sound.ride(speed, r.state === "riding", r.state === "air");
     this.hud.update(r, this.score.total, this.score.flow, this.best);
     this.hud.air(r);
+    this.hud.snag(this.snags.left, this.snags.total);
+    this.hud.stroke(r.stroke / T.pumpStroke);
     this.updatePopCue(r, track);
     if (this.bailClock >= 0) {
       this.bailClock += real;
       if (!this.frozen && this.bailClock > 0.35) {
         this.frozen = true;
-        this.freeze = 0.6;
+        this.freeze = this.snagged ? 0.2 : 0.6;
         this.hud.callout(this.bailLine, "", "bad");
       }
-      if (this.bailClock > 1.9) this.endRun(this.bailReason, this.bailLine);
+      if (this.snagged) {
+        if (this.bailClock > 1.1) this.remount();
+      } else if (this.bailClock > 1.9) this.endRun(this.bailReason, this.bailLine);
     }
     if (this.quality.frame(real)) {
       this.stage.renderer.setPixelRatio(this.quality.ratio);

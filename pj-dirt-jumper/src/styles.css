@@ -202,3 +202,15 @@
 .titlescreen .install{font:inherit;font-size:14px;font-weight:800;letter-spacing:1px;padding:8px 18px;min-height:44px;border:2px solid #ffffff66;border-radius:12px;background:#1b1233aa;color:var(--cream);cursor:pointer}
 .install-hint{margin:0;font-size:13px;opacity:.85}
 @media (orientation:landscape) and (max-height:500px){.titlescreen .install{min-height:40px;padding:6px 14px}.install-hint{font-size:12px}}
+/* Push left in PJ's legs: a ring around the pump pad. */
+.pad i::before{content:"";position:absolute;inset:-9px;border-radius:50%;background:conic-gradient(var(--lime) var(--push,100%),#ffffff22 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(closest-side,#0000 calc(100% - 6px),#000 calc(100% - 5px));pointer-events:none}
+/* The frayed line: drains until another crash would be forgiven. */
+.snagline{position:absolute;left:50%;top:max(12px,env(safe-area-inset-top));translate:-50% 0;width:min(34vw,220px);display:none;justify-items:center;gap:4px;pointer-events:none}
+.snagline.show{display:grid}
+.snagline b{font-size:12px;letter-spacing:1.5px;color:#ffd23a;text-shadow:0 2px 0 var(--ink)}
+.snagline i{width:100%;height:7px;border-radius:4px;border:2px solid var(--ink);background:linear-gradient(90deg,#ff4fa3 calc(var(--k,0)*100%),#1b123399 0)}
+.attract .snagline{display:none}
+/* Phones: the song tag sits under the stats, and the two-line tip clears both it and the Flow meter. */
+@media (pointer:coarse){.tip{top:calc(max(12px,env(safe-area-inset-top)) + 122px);bottom:auto;font-size:13px;text-align:center;border-radius:18px;max-width:calc(100vw - 24px);box-sizing:border-box}}
+@media (pointer:coarse) and (orientation:portrait){.tip{top:calc(max(12px,env(safe-area-inset-top)) + 172px)}}
+@media (pointer:coarse) and (orientation:landscape){.tip{top:max(70px,calc(env(safe-area-inset-top) + 56px))}.hud:has(.tip:not(.hidden)) .nowplaying{top:132px}}

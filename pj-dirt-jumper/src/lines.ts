@@ -28,8 +28,14 @@ export type LineKey =
   | "dadBail"
   | "dadSon"
   | "rocket"
-  | "slipstream";
+  | "slipstream"
+  | "snag"
+  | "shove"
+  | "highLine";
 export const LINES: Record<LineKey, readonly string[]> = {
+  snag: ["SNAGGED!", "TANGLED!", "STILL GOT THE ROD!", "LINE'S FRAYING!", "WALK IT OFF!", "PRACTICE CRASH!"],
+  shove: ["Up you get, son. A Bluegill never quits.", "I'll push, you pedal. That's what fathers are for.", "Lost your wind, sport? Have some of mine.", "I'm behind you, son. Literally. Hold still."],
+  highLine: ["HIGH LINE!", "WALKING THE PLANK!", "PENTHOUSE DIRT!", "NO FISHING OFF THE DOCK!", "TOP SHELF TACKLE!"],
   pop: ["Popped!", "Up and out!", "Boost!", "Hop!", "Liftoff!", "Boing!", "Snap!"],
   perfectPop: ["PERFECT POP!", "SNAP!", "Popped like a bobber!", "CRISP POP!", "TEXTBOOK!", "POP GOES THE PJ!", "SPRING-LOADED!"],
   send: ["SEND IT!", "FULL SEND!", "HUCK IT!", "YEET!", "SEND THE BAIT!", "GO GO GO!", "AIRMAIL!", "CLEARED FOR TAKEOFF!", "BYE BYE GRAVITY!", "LAUNCH CODES ACCEPTED!"],
