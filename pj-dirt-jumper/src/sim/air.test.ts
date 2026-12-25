@@ -110,7 +110,7 @@ test("a held grab locks rotation and banks time once fully in", () => {
     r = flying(t, { y: 100, vx: 5, pitch: 0.3 });
   run(r, t, () => ({ spin: -1, pump: false, grab: [true, false, false] }), 0.5);
   assert.equal(r.pitch, 0.3);
-  assert.ok(Math.abs(r.grabTime[0] - (0.5 - T.grabBlend)) < 0.02);
+  assert.ok(Math.abs(r.grabTime[3] - (0.5 - T.grabBlend)) < 0.02);
 });
 test("with no input the bike eases toward its flight path", () => {
   const t = line(0),
@@ -155,7 +155,7 @@ test("forgiving: a hard-ish flat landing or one still mid-grab is only sketchy",
   assert.equal(grabbing.r.grabBlend, 0);
 });
 test("landing reports the air's tricks", () => {
-  const { land } = touchdown(-0.5, 0, { flips: 1, spun: TAU, grabTime: [0.5, 0, 0.1] });
+  const { land } = touchdown(-0.5, 0, { flips: 1, spun: TAU, grabTime: [0.5, 0, 0.1, 0, 0, 0, 0, 0, 0] });
   assert.deepEqual(land && land.type === "land" && land.tricks, [
     { kind: "flip", dir: "back", n: 1 },
     { kind: "grab", grab: 0, seconds: 0.5, releasedAt: NaN },
@@ -190,4 +190,24 @@ test("landing reports apex time and when each grab was let go", () => {
   assert.ok(Math.abs(land.apexTime - 5 / T.airGravity) < 0.02, `apex ${land.apexTime}`);
   const nh = land.tricks.find((k) => k.kind === "grab" && k.grab === 2);
   assert.ok(nh && nh.kind === "grab" && Math.abs(nh.releasedAt - 0.45) < 0.02);
+});
+test("the direction held as a grab starts picks one of nine tricks, and later changes don't", () => {
+  const t = line(0),
+    pick = (button: number, spin: number) => {
+      const r = flying(t, { y: 100, vx: 5 }),
+        grab = [0, 1, 2].map((i) => i === button) as Actions["grab"];
+      run(r, t, () => ({ pump: false, spin, grab }), 0.1);
+      const first = r.grab;
+      run(r, t, () => ({ pump: false, spin: -spin || 1, grab }), 0.3);
+      assert.equal(r.grab, first);
+      return first;
+    };
+  assert.deepEqual([0, -1, 1].flatMap((spin) => [0, 1, 2].map((b) => pick(b, spin))), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+});
+test("two grabs in one air without letting go in between both count", () => {
+  const t = line(0),
+    r = flying(t, { vx: 10, vy: 8 }),
+    events = run(r, t, (r) => ({ ...NO_ACTIONS, grab: [r.airTime < 0.6, r.airTime >= 0.6 && r.airTime < 1.1, false] }), 4, (r) => r.state !== "air"),
+    land = events.find((e) => e.type === "land");
+  assert.deepEqual(land?.type === "land" && land.tricks.map((k) => k.kind === "grab" && k.grab), [0, 1]);
 });

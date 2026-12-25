@@ -72,6 +72,20 @@ export const T = {
   flowScore: 0.5, // score multiplier per Flow level
   flowDecay: 4, // s grounded without landing a trick before Flow drops a level
   grabPointsPerTenth: 60,
+  bigAir: 6000, // one air's worth at current multipliers that earns big headlines…
+  hugeAir: 30_000, // …and huge ones
+  hugeLine: 60_000, // a banked line that gets the airhorn
+  // Trick lines
+  lineCarry: 1.2, // s of plain riding before a line banks
+  stale: [1, 0.6, 0.3, 0.1], // what the 1st, 2nd, 3rd, later uses of a trick in one line pay
+  // Wheelies: hold back (or forward, for the nose) and feather it
+  wheelieSpin: 0.5, // spin input that tips the bike up while riding (a 30 px thumb drag)
+  wheelieUp: 1.1, // tilt gained per second while held…
+  wheelieDown: 1.1, // …and lost per second while not
+  wheelieTip: 1.2, // how much the balance runs away from the middle
+  wheelieAngle: 55 * deg, // bike angle at the point of looping out
+  wheelieMin: 0.4, // s before it counts as a trick
+  wheeliePointsPerTenth: 40,
   perfectPopPoints: 150,
   catchWindow: 0.15, // s either side of the apex to release a No-Hander for Catch-and-Release
   slowmoAir: 1.2,
@@ -93,5 +107,5 @@ export const T = {
   rocketMeters: 160, // at least this far down the trail
   rocketDropPast: 2, // m past the landing's sweet spot where PJ touches down
   rocketPoints: 2500,
-  wadeScore: 200_000, // personal bests of at least this much end with a word from Jeremy Wade
+  wadeScore: 1_000_000, // personal bests of at least this much end with a word from Jeremy Wade
 } as const;

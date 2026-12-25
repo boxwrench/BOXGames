@@ -1,6 +1,7 @@
 import type { Rider } from "../sim/rider";
 import type { AirScore } from "../score/score";
-import { GRAB_NAMES, flipName } from "../score/score";
+import { GRAB_NAMES, flipName, type Score } from "../score/score";
+import { T } from "../tuning";
 import { Warp } from "./warp";
 const $ = (root: HTMLElement, sel: string) => root.querySelector<HTMLElement>(sel)!;
 const GRAB_ICONS = ["🐟", "🎣", "🐠"];
@@ -52,9 +53,9 @@ export class Hud {
       <div class="bluegill" data-bluegill><p></p></div>
       <div class="wade" data-wade><img alt="Jeremy Wade on a mountain bike"><blockquote><small>A WORD FROM JEREMY WADE</small><p></p><cite></cite></blockquote></div>
       <svg class="bolt" data-bolt viewBox="0 0 100 100" preserveAspectRatio="none"><polyline /></svg>
-      <div class="feed" data-feed></div>
-      <div class="pad" data-pad aria-label="Hold to pump, drag to spin"><i data-stroke><span>HOLD · PUMP<br>DRAG · FLIP</span></i></div>
-      <div class="grabs">${GRAB_NAMES.map((n, i) => `<button data-grab aria-label="${n}"><span>${GRAB_ICONS[i]}</span><b>${n}</b><kbd>${["↑", "↓", "↑↓"][i]}</kbd></button>`).join("")}</div>
+      <div class="feed" data-feed><span></span><b></b><i></i></div>
+      <div class="pad" data-pad aria-label="Hold to pump, drag to spin"><i data-stroke><span>HOLD · PUMP<br>DRAG · FLIP / WHEELIE</span></i></div>
+      <div class="grabs">${GRAB_NAMES.slice(0, 3).map((n, i) => `<button data-grab aria-label="${n}"><span>${GRAB_ICONS[i]}</span><b>${n}</b><kbd>${["↑", "↓", "↑↓"][i]}</kbd></button>`).join("")}</div>
       <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grab</span><span class="touch">Push down each slope, then let go · let go on the lip to <b>pop</b><br>In the air: drag to flip · hold still to dive · 🐟🎣🐠 grab</span></p>
       <p class="warn" data-warn>PUMP IT, PJ!</p>
       <div class="callout" data-callout><b></b><span></span><em></em></div>
@@ -66,8 +67,8 @@ export class Hud {
         <button class="go" data-start>SEND IT ▶</button>
         <p class="t-best" data-t-best></p>
         <div class="t-controls">
-          <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> Superman <kbd>↓</kbd> Tailwhip <kbd>↑↓</kbd> No-Hander</span>
-          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: drag to flip, hold still to dive, fish to grab</span>
+          <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grabs · add <kbd>←</kbd> or <kbd>→</kbd> for six more</span><span class="kb">Tap <kbd>←</kbd> while riding to hold a wheelie · mix tricks for big lines</span>
+          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: drag to flip, hold still to dive</span><span class="touch">Fish to grab · drag + fish = more tricks</span><span class="touch">Drag while riding to wheelie · mix it up!</span>
         </div>
         <button class="install hidden" data-install>📲 Install on this device</button>
         <p class="install-hint hidden" data-install-hint>📲 To install: tap <b>Share</b>, then <b>Add to Home Screen</b></p>
@@ -113,21 +114,50 @@ export class Hud {
     meter.querySelectorAll("i").forEach((pip, i) => pip.classList.toggle("on", i < flow));
     $(this.el, "[data-speedlines]").style.setProperty("--s", String(Math.max(0, Math.min(1, (speed - 19) / 9))));
   }
-  /** Live list of what PJ is doing in this air: flips so far and the grab being held. */
-  air(r: Rider) {
-    const parts: string[] = [];
+  /** The trick line: what's in it (newest last, with what PJ is doing right now), what it's worth, and its clock. */
+  line(r: Rider, score: Score) {
+    const live: string[] = [],
+      { line } = score;
     if (r.state === "air") {
-      if (r.flips) parts.push(flipName(r.flips > 0 ? "back" : "front", Math.abs(r.flips)).toUpperCase());
+      if (r.flips) live.push(flipName(r.flips > 0 ? "back" : "front", Math.abs(r.flips)));
       r.grabTime.forEach((t, i) => {
-        if (t > 0.1 || r.grab === i) parts.push(`${GRAB_ICONS[i]} ${GRAB_NAMES[i].toUpperCase()}`);
+        if (t > 0.1 || r.grab === i) live.push(GRAB_NAMES[i]);
       });
-    }
-    const text = parts.length ? parts.join(" + ") + (parts.length > 1 ? `  ×${parts.length}` : "") : "";
-    if (text === this.feedText) return;
-    this.feedText = text;
-    const feed = $(this.el, "[data-feed]");
-    feed.textContent = text;
-    feed.classList.toggle("show", !!text);
+    } else if (r.wheelie) live.push(`${r.wheelie > 0 ? "Wheelie" : "Nose Wheelie"} ${r.wheelieTime.toFixed(1)}s`);
+    const all = [...line.labels, ...live],
+      // Narrow screens fit two; the newest must never be the one cut off.
+      shown = all.slice(innerWidth < 500 ? -2 : -3),
+      feed = $(this.el, "[data-feed]"),
+      key = `${all.length}|${shown.join()}|${Math.round(line.points)}|${line.multiplier}`;
+    feed.style.setProperty("--k", r.state === "air" || r.wheelie ? "1" : (line.left / T.lineCarry).toFixed(3));
+    feed.classList.toggle("quiet", performance.now() < this.quietUntil);
+    this.labelGrabs(r);
+    if (key === this.feedText) return;
+    this.feedText = key;
+    feed.classList.toggle("show", all.length > 0);
+    if (!all.length) return;
+    feed.querySelector("span")!.textContent = (all.length > shown.length ? `+${all.length - shown.length} · ` : "") + shown.join(" + ").toUpperCase();
+    feed.querySelector("b")!.textContent = line.active ? `${fmt(line.points)} × ${line.multiplier}` : "";
+  }
+  private grabSet = 0;
+  /** The buttons show the trick they'd do right now, so dragging the other thumb reveals all nine. */
+  private labelGrabs(r: Rider) {
+    const set = r.state === "air" ? (this.lean < -T.diveSpin ? 1 : this.lean > T.diveSpin ? 2 : 0) : 0;
+    if (set === this.grabSet) return;
+    this.grabSet = set;
+    this.grabButtons.forEach((b, i) => (b.querySelector("b")!.textContent = GRAB_NAMES[i + 3 * set]));
+  }
+  /** Current spin input, −1…1 (set every frame by the game). */
+  lean = 0;
+  /** A line paid out. */
+  bank(points: number, multiplier: number, tricks: number) {
+    const el = document.createElement("div");
+    el.className = `banked${points >= T.hugeLine ? " big" : ""}`;
+    el.innerHTML = "<b></b><span></span>";
+    el.querySelector("b")!.textContent = `+${fmt(points)}`;
+    el.querySelector("span")!.textContent = tricks > 1 ? `${tricks} TRICKS × ${multiplier}` : "";
+    $(this.el, "[data-floaters]").append(el);
+    setTimeout(() => el.remove(), 1500);
   }
   callout(text: string, sub = "", tone: "trick" | "grade" | "pop" | "bad" | "huge" = "trick", points = "") {
     const el = $(this.el, "[data-callout]");
@@ -141,9 +171,8 @@ export class Hud {
     this.calloutTimer = window.setTimeout(() => el.classList.remove("show", "go"), tone === "huge" ? 2000 : 1400);
   }
   landing(res: AirScore, line: string) {
-    const tone = res.grade === "sketchy" ? "bad" : res.points >= 5000 ? "huge" : "grade",
-      points = res.points ? `+${fmt(res.points)}${res.multiplier > 1 ? `  ×${res.multiplier}` : ""}` : "";
-    this.callout(line, res.name || (res.grade === "perfect" ? "BUTTERED AND BATTERED" : ""), tone, points);
+    const tone = res.grade === "sketchy" ? "bad" : res.points >= T.hugeAir ? "huge" : "grade";
+    this.callout(line, res.name || (res.grade === "perfect" ? "BUTTERED AND BATTERED" : ""), tone);
   }
   banner(text: string) {
     const el = $(this.el, "[data-banner]");
@@ -319,9 +348,9 @@ export class Hud {
     $(this.el, "[data-again]").focus();
   }
   /** Title screen over the attract-mode ride; the gameplay HUD hides behind it. */
-  showTitle(best: number, seed: number) {
+  showTitle(best: number, seed: number, oldBest: number) {
     this.el.classList.add("attract");
-    $(this.el, "[data-t-best]").textContent = `${best ? `BEST ${fmt(best)} · ` : ""}DAILY LINE #${seed}`;
+    $(this.el, "[data-t-best]").textContent = `${best ? `BEST ${fmt(best)} · ` : ""}DAILY LINE #${seed}${oldBest ? ` · OLD-SCHOOL BEST ${fmt(oldBest)}` : ""}`;
     $(this.el, "[data-title-screen]").classList.remove("hidden");
     $(this.el, "[data-start]").focus();
   }

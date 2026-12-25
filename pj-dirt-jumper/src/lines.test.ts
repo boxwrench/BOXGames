@@ -41,6 +41,9 @@ test("every named combo has its own headlines", () => {
     comboName([flip(1), grab(1)], 1),
     comboName([flip(1), grab(0)], 1),
     comboName([grab(2, 1)], 1),
+    ...[[6, 7, 8], [6, 8], [7, 4], [3, 5]].map((ids) => comboName(ids.map((g) => grab(g)), 1)),
+    ...[3, 4, 5, 6, 7, 8].map((g) => comboName([flip(1), grab(g)], 1)),
+    comboName([flip(2), grab(8)], 1),
   ];
   for (const name of names) {
     assert.ok(name && COMBO_LINES[name]?.length >= 3, `${name} needs headlines`);
@@ -54,6 +57,6 @@ test("dad gets more lost the deeper the run", () => {
 });
 test("landing lines scale with points", () => {
   assert.equal(landKey(300), "small");
-  assert.equal(landKey(2000), "big");
-  assert.equal(landKey(9000), "huge");
+  assert.equal(landKey(8000), "big");
+  assert.equal(landKey(40000), "huge");
 });

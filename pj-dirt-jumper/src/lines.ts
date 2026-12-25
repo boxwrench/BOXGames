@@ -1,4 +1,5 @@
 // PJ's commentary (spec §8 + deep-water addendum): sendy, fishy, increasingly unhinged, never sweary.
+import { T } from "./tuning";
 export type LineKey =
   | "pop"
   | "perfectPop"
@@ -31,10 +32,12 @@ export type LineKey =
   | "slipstream"
   | "snag"
   | "shove"
-  | "highLine";
+  | "highLine"
+  | "loopOut";
 export const LINES: Record<LineKey, readonly string[]> = {
   snag: ["SNAGGED!", "TANGLED!", "STILL GOT THE ROD!", "LINE'S FRAYING!", "WALK IT OFF!", "PRACTICE CRASH!"],
   shove: ["Up you get, son. A Bluegill never quits.", "I'll push, you pedal. That's what fathers are for.", "Lost your wind, sport? Have some of mine.", "I'm behind you, son. Literally. Hold still."],
+  loopOut: ["LOOPED OUT!", "TOO MUCH WHEELIE!", "THE BIKE HAD OTHER PLANS!", "GRAVITY SENDS ITS REGARDS!"],
   highLine: ["HIGH LINE!", "WALKING THE PLANK!", "PENTHOUSE DIRT!", "NO FISHING OFF THE DOCK!", "TOP SHELF TACKLE!"],
   pop: ["Popped!", "Up and out!", "Boost!", "Hop!", "Liftoff!", "Boing!", "Snap!"],
   perfectPop: ["PERFECT POP!", "SNAP!", "Popped like a bobber!", "CRISP POP!", "TEXTBOOK!", "POP GOES THE PJ!", "SPRING-LOADED!"],
@@ -201,9 +204,20 @@ export const COMBO_LINES: Record<string, readonly string[]> = {
   "The Double Hookset": ["DOUBLE HOOKSET!", "SET IT TWICE!", "HOOKED, THEN HOOKED AGAIN!", "TWO FOR ONE!"],
   "Lunker Loop": ["LUNKER LOOP!", "THREE-PEAT!", "TRIPLE THREAT!", "LOOP DE LOOP DE LOOP!"],
   "Full Tackle Box": ["FULL TACKLE BOX!", "EVERY LURE IN THE BOX!", "GRAB BAG!", "ALL THE GEAR, ALL THE IDEAS!"],
+  "Department of Fish & Weird": ["DEPARTMENT OF FISH & WEIRD!", "SHOW ME YOUR PERMIT!", "THIS IS NOW A CRIME SCENE!"],
+  "Double-Battered Fish": ["DOUBLE-BATTERED!", "EXTRA CRISPY!", "COMES WITH CHIPS!"],
+  "Flipped Fillet": ["FLIPPED FILLET!", "SERVED UPSIDE DOWN!", "SLAP IT AND FLIP IT!"],
+  "Outboard Motor": ["OUTBOARD MOTOR!", "FULL THROTTLE!", "NO WAKE ZONE? NO CHANCE!"],
+  "Catfish Cannonball": ["CATFISH CANNONBALL!", "BELLY FIRST!", "SPLASH ZONE!"],
+  "Ice Fishing Trip": ["ICE FISHING TRIP!", "SLED DOG STYLE!", "BRING A THERMOS!"],
+  "The Spinnerbait": ["THE SPINNERBAIT!", "SHINY! SPINNY!", "THEY CAN'T RESIST IT!"],
+  "Crappie Can-Can": ["CRAPPIE CAN-CAN!", "KICK LINE!", "HIGH KICKS, LOW TIDES!"],
+  "Slippery When Wet": ["SLIPPERY WHEN WET!", "FLOP TO SLAP!", "SOMEBODY CALL A MARINE BIOLOGIST!"],
+  "Tangled Reel": ["TANGLED REEL!", "EVERYTHING IS SPINNING!", "BIRD'S NEST!"],
+  "Bait Shop Ballet": ["BAIT SHOP BALLET!", "GRACE! WORMS! DRAMA!", "BRAVO! BRAVO!"],
   "Catch-and-Release": ["CATCH AND RELEASE!", "LET IT GO!", "RESPECT THE FISH!", "RELEASED AT THE TOP!"],
 };
-export const landKey = (points: number) => (points >= 5000 ? "huge" : points >= 1500 ? "big" : "small");
+export const landKey = (points: number) => (points >= T.hugeAir ? "huge" : points >= T.bigAir ? "big" : "small");
 export class Lines {
   private last = new Map<string, string>();
   constructor(private rand: () => number = Math.random) {}

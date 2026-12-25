@@ -1,6 +1,9 @@
 import * as THREE from "three";
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0),
+  FACING = new THREE.Vector3(0, 0, 1);
 export const WHEEL_RADIUS = 0.34;
+/** x of the steering axis. */
+const STEER_X = 0.45;
 /** Soft, slightly glossy materials that catch the warm key light and cool rim light (see the art direction). */
 export const mat = (color: THREE.ColorRepresentation, roughness = 0.55) => new THREE.MeshStandardMaterial({ color, roughness });
 /** Kept as a hook for outlines; the reference art is soft-shaded, so it is a no-op. */
@@ -34,6 +37,9 @@ export interface RiderPose {
   grab: number;
   grabBlend: number;
   wobble: number;
+  /** Wheelie: +1 back wheel, −1 nose, and the bike's lean in radians. */
+  wheelie: number;
+  lean: number;
 }
 /** Two-bone IK: returns the joint for limbs of length l1/l2 from a to b, bending toward `bend`. */
 function joint(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, bend: THREE.Vector3) {
@@ -57,6 +63,10 @@ export class RiderView {
   readonly body = new THREE.Group();
   yard = false;
   private wheels: THREE.Group[] = [];
+  /** Fork, bars and front wheel, turning together about the head tube. */
+  private front = new THREE.Group();
+  /** The bluegill PJ keeps handy for Fish Slaps. */
+  private slapper = new THREE.Group();
   private limbs: THREE.Mesh[] = [];
   private torso: THREE.Mesh;
   private head = new THREE.Group();
@@ -66,6 +76,8 @@ export class RiderView {
   private crouch = 0;
   private shownGrab = 0;
   private whip = 0;
+  private bars = 0;
+  private prop = 0;
   private time = 0;
   constructor() {
     this.root.add(this.bike, this.body);
@@ -83,7 +95,10 @@ export class RiderView {
         spoke.rotation.z = a;
         w.add(spoke);
       }
-      this.bike.add(w);
+      if (x > 0) {
+        w.position.x -= STEER_X;
+        this.front.add(w);
+      } else this.bike.add(w);
       this.wheels.push(w);
     }
     tube(this.bike, v(-0.2, 0.86), v(0.42, 0.9), 0.05, frame);
@@ -92,10 +107,12 @@ export class RiderView {
     for (const z of [-0.06, 0.06]) {
       tube(this.bike, v(0, 0.4, z), v(-0.55, WHEEL_RADIUS, z), 0.03, frame);
       tube(this.bike, v(-0.22, 0.9, z), v(-0.55, WHEEL_RADIUS, z), 0.027, frame);
-      tube(this.bike, v(0.42, 0.95, z), v(0.55, WHEEL_RADIUS, z), 0.035, frame);
+      tube(this.front, v(0.42 - STEER_X, 0.95, z), v(0.55 - STEER_X, WHEEL_RADIUS, z), 0.035, frame);
     }
-    tube(this.bike, v(0.42, 0.9), v(0.45, 1.1), 0.04, frame);
-    tube(this.bike, v(0.45, 1.1, -0.32), v(0.45, 1.1, 0.32), 0.028, black);
+    tube(this.front, v(0.42 - STEER_X, 0.9), v(0.45 - STEER_X, 1.1), 0.04, frame);
+    tube(this.front, v(0.45 - STEER_X, 1.1, -0.32), v(0.45 - STEER_X, 1.1, 0.32), 0.028, black);
+    this.front.position.x = STEER_X;
+    this.bike.add(this.front);
     const saddle = ink(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.13), black), [1.12, 1.4, 1.2]);
     saddle.position.set(-0.24, 0.98, 0);
     this.bike.add(saddle);
@@ -171,9 +188,27 @@ export class RiderView {
       this.gear.push(g);
       this.pack.add(g);
     }
+    // Held by the tail, so the slap has some reach.
+    const slapBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), mat("#5a8fc4", 0.35)),
+      belly = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), mat("#ff9a3c", 0.4)),
+      slapTail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.28, 4), mat("#ff9a3c", 0.4)),
+      eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
+    slapBody.scale.set(1.7, 0.78, 0.4);
+    slapBody.position.x = 0.5;
+    belly.scale.set(1.6, 0.68, 0.45);
+    belly.position.set(0.52, -0.075, 0);
+    // Wide end back toward PJ's fist.
+    slapTail.rotation.z = -Math.PI / 2;
+    slapTail.scale.z = 0.4;
+    slapTail.position.x = 0.12;
+    eye.position.set(0.72, 0.06, 0.09);
+    slapBody.castShadow = true;
+    this.slapper.add(slapBody, belly, slapTail, eye);
+    this.slapper.visible = false;
+    this.body.add(this.slapper);
     this.pose(0, -1, 0);
   }
-  /** crouch 0…1; grab 0 Superman, 1 Tailwhip, 2 No-Hander blended in by g (spec §5.4). */
+  /** crouch 0…1; grab id (see GRAB_NAMES) blended in by g. */
   private pose(c: number, grab: number, g: number) {
     let hip = v(-0.14, 1.22 - c * 0.38),
       lean = v(0.3 + c * 0.12, 0.5 - c * 0.14);
@@ -181,6 +216,14 @@ export class RiderView {
       hip = lerpV(hip, v(-0.35, 1.3), g);
       lean = lerpV(lean, v(0.55, 0.12), g);
     }
+    if (grab === 3) hip = lerpV(hip, v(-0.2, 1.32), g);
+    if (grab === 6) {
+      // Belly Flop: flat out above the bike, arms and legs spread like a dropped trout.
+      hip = lerpV(hip, v(-0.15, 1.85), g);
+      lean = lerpV(lean, v(0.6, -0.02), g);
+    }
+    if (grab === 7) hip = lerpV(hip, v(-0.1, 1.75), g);
+    if (grab === 5) lean = lerpV(lean, v(0.1, 0.58), g);
     const shoulder = hip.clone().add(lean),
       forward = v(1, 0),
       back = v(-1, -0.3);
@@ -189,6 +232,9 @@ export class RiderView {
       let foot = v(0.02, 0.42, z);
       if (grab === 0) foot = lerpV(foot, v(-1.15, 1.3, z * 1.6), g);
       if (grab === 1) foot = lerpV(foot, v(0.05, 0.75, z * 3), g);
+      if (grab === 3 && z < 0) foot = lerpV(foot, v(0.62, 1.42, 0.45), g);
+      if (grab === 6) foot = lerpV(foot, v(-0.95, 1.95 + Math.sin(this.time * 22 + z * 20) * 0.12, z * 4), g);
+      if (grab === 7) foot = lerpV(foot, v(0.1, 1.2, z * 2.5), g);
       const hipZ = hip.clone().setZ(z * 0.8),
         knee = joint(foot, hipZ, 0.46, 0.46, grab === 0 ? v(0, -1) : forward);
       aim(this.limbs[i++], foot, knee);
@@ -197,11 +243,23 @@ export class RiderView {
     for (const z of [-0.26, 0.26]) {
       let hand = v(0.45, 1.1, z);
       if (grab === 2) hand = lerpV(hand, v(0.1, 1.95, z * 2.4), g);
+      if (grab === 4) hand = lerpV(hand, v(0.42, 1.5, z * 1.8), g);
+      if (grab === 5 && z > 0) hand = lerpV(hand, v(-0.36, 1.02, z), g);
+      if (grab === 6) hand = lerpV(hand, v(1.0, 1.9, z * 2.6), g);
+      if (grab === 7) hand = lerpV(hand, v(0.55, 1.95, z * 2.2), g);
+      if (grab === 8 && z > 0) {
+        const swing = Math.sin(this.time * 16);
+        hand = lerpV(hand, v(0.62 + swing * 0.12, 1.62 + swing * 0.2, 0.4), g);
+        this.slapper.position.copy(hand);
+        this.slapper.rotation.z = 0.35 + swing * 1.1;
+      }
       const sh = shoulder.clone().setZ(z * 0.7),
         elbow = joint(sh, hand, 0.32, 0.32, back);
       aim(this.limbs[i++], sh, elbow);
       aim(this.limbs[i++], elbow, hand);
     }
+    this.slapper.visible = grab === 8;
+    this.slapper.scale.setScalar(Math.max(0.01, g));
     aim(this.torso, hip, shoulder);
     this.head.position.copy(shoulder).add(v(0.12, 0.24));
     this.pack.position.copy(hip).lerp(shoulder, 0.6).add(v(-0.22, 0));
@@ -214,7 +272,11 @@ export class RiderView {
   update(p: RiderPose, speed: number, dt: number) {
     this.time += dt;
     if (p.grab >= 0) this.shownGrab = p.grab;
+    // On one wheel the bike turns about that wheel's hub, so the tyre stays on the dirt.
+    const hub = v(-0.55 * p.wheelie, WHEEL_RADIUS),
+      turned = (angle: number) => hub.clone().applyAxisAngle(FACING, angle);
     this.root.position.set(p.x, p.y, 0);
+    if (p.wheelie) this.root.position.add(turned(p.pitch - p.lean)).sub(turned(p.pitch));
     this.root.rotation.z = p.pitch + (p.wobble > 0 ? Math.sin(this.time * 45) * 0.1 * (p.wobble / 0.5) : 0);
     for (const w of this.wheels) w.rotation.z -= ((p.airborne ? speed * 0.6 : speed) * dt) / WHEEL_RADIUS;
     const target = p.pumping && !p.airborne ? 1 : p.spinning ? 0.75 : p.airborne ? 0.35 : 0;
@@ -222,6 +284,12 @@ export class RiderView {
     // Tailwhip: the frame whips around the head tube while the grab is held.
     this.whip = this.shownGrab === 1 && p.grabBlend > 0 ? this.whip + dt * 14 : 0;
     this.bike.rotation.y = this.whip;
+    // Barspin whirls the bars; Toboggan just turns them. Propeller spins the whole bike about its long axis.
+    this.bars = this.shownGrab === 4 && p.grabBlend > 0 ? this.bars + dt * 17 : 0;
+    this.front.rotation.y = this.shownGrab === 5 ? p.grabBlend * 0.9 : this.bars;
+    this.prop = this.shownGrab === 7 && p.grabBlend > 0 ? this.prop + dt * 20 : 0;
+    this.bike.rotation.x = this.prop;
+    this.bike.position.set(0, 0.6 - 0.6 * Math.cos(this.prop), -0.6 * Math.sin(this.prop));
     this.pose(this.crouch, p.grabBlend > 0 ? this.shownGrab : -1, p.grabBlend);
   }
   /** Bail: PJ, the bike and PJ's gear each fly off on their own arcs into the scene (spec §7 "yard sale"). */

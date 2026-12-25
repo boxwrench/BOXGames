@@ -81,7 +81,7 @@ for (const name of DEVICES) {
   ])
     if (rects[a].w && rects[b].w && overlap(rects[a], rects[b])) fail(`${a} overlaps ${b}`);
   // Waits for the game to respond (up to 4 s), however slowly the emulator draws.
-  const responds = (check) => page.waitForFunction(check, null, { timeout: 4000 }).then(() => true, () => false);
+  const responds = (check, arg = null) => page.waitForFunction(check, arg, { timeout: 4000 }).then(() => true, () => false);
   // Touch: hold the pad to pump (preload charges), let go; drag while airborne to spin; hold a grab button.
   const padAt = { x: vp.width * 0.25, y: vp.height * 0.6 };
   await touch("touchStart", padAt.x, padAt.y);
@@ -104,17 +104,41 @@ for (const name of DEVICES) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: g.x, y: g.y, id: 2 }] });
   const grabbed = await responds(() => window.game.rider.grab === 0);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  // A still, held thumb dives; the same thumb dragged is a flip and must not dive.
-  const fall = async (drag) => {
+  // Two thumbs: dragging left or right as a fish button goes down picks the other six tricks, and the labels say so.
+  for (const [dx, want, label] of [[-60, 3, "Can-Can"], [60, 6, "Belly Flop"]]) {
     await launch();
     await touch("touchStart", padAt.x, padAt.y);
-    if (drag) await touch("touchMove", padAt.x - 90, padAt.y);
-    await page.evaluate(() => Object.assign(window.game.rider, { y: window.game.rider.y + 60, airTime: 0.3, vy: 0 }));
-    const g = await page.evaluate(async () => {
-      const r = window.game.rider, t0 = r.airTime, v0 = r.vy;
-      await new Promise((d) => setTimeout(d, 400));
-      return (v0 - r.vy) / (r.airTime - t0);
+    await touch("touchMove", padAt.x + dx, padAt.y);
+    if (!(await responds((l) => document.querySelector("[data-grab] b").textContent === l, label))) fail(`fish button never said ${label}`);
+    await launch();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: padAt.x + dx, y: padAt.y, id: 1 }, { x: g.x, y: g.y, id: 2 }] });
+    if (!(await responds((id) => window.game.rider.grab === id, want))) fail(`drag ${dx} + fish didn't do ${label}`);
+    await touch("touchEnd");
+  }
+  // Riding: a dragged thumb wheelies, a still one never does.
+  const roll = () => page.evaluate(() => { const g = window.game; g.reset(); Object.assign(g.rider, { x: 26, v: 9 }); });
+  await roll();
+  await touch("touchStart", padAt.x, padAt.y);
+  if (await page.evaluate(() => window.game.rider.wheelie !== 0)) fail("a still thumb started a wheelie");
+  await touch("touchMove", padAt.x - 60, padAt.y);
+  if (!(await responds(() => window.game.rider.wheelie === 1))) fail("dragging back while riding didn't wheelie");
+  await touch("touchEnd");
+  // A still, held thumb dives; the same thumb dragged is a flip and must not dive.
+  const fall = async (drag) => {
+    // A fresh run each time: PJ may have ridden on and crashed since the last check.
+    await page.evaluate(() => {
+      const g = window.game;
+      g.reset();
+      Object.assign(g.rider, { state: "air", y: g.rider.y + 150, vx: 10, vy: 0, airTime: 0.3, popped: true });
     });
+    await touch("touchStart", padAt.x, padAt.y);
+    if (drag) await touch("touchMove", padAt.x - 90, padAt.y);
+    await responds((d) => window.game.rider.pump && Math.abs(window.game.rider.omega) > 1 === d, drag);
+    // Timed by the game's own clock, so slow drawing can't spoil it.
+    const from = await page.evaluate(() => ({ t: window.game.rider.airTime, vy: window.game.rider.vy }));
+    await responds((t) => window.game.rider.airTime > t + 0.3, from.t);
+    const g = await page.evaluate(({ t, vy }) => (vy - window.game.rider.vy) / (window.game.rider.airTime - t), from);
+    if (!Number.isFinite(g)) console.log(name, "no air to measure:", JSON.stringify(from), await page.evaluate(() => { const g = window.game, r = g.rider; return JSON.stringify({ state: r.state, air: r.airTime, x: r.x, y: r.y, pump: r.pump, clock: g.clock, rocket: g.rocket.active, mode: g.mode, log: g.log.slice(-6) }); }));
     await touch("touchEnd");
     return g;
   };

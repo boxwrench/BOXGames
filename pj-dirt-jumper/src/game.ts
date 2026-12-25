@@ -14,6 +14,7 @@ import type { Track } from "./track/track";
 import { createRider, step, wrapAngle, type BailReason, type Rider, type SimEvent } from "./sim/rider";
 import { botActions, stuntActions } from "./sim/bot";
 import { Score, flipName } from "./score/score";
+import type { Banked } from "./score/line";
 import { DAD_FIRST, Lines, landKey } from "./lines";
 import { Sound } from "./audio/sound";
 import { storage } from "./storage";
@@ -65,7 +66,9 @@ export class Game {
   mode: "title" | "play" = "play";
   /** Event types in order, for tests. */
   readonly log: string[] = [];
-  private best = Number(storage("pj-best")) || 0;
+  /** Trick lines changed the scoring, so bests start fresh; the old one is still shown on the title screen. */
+  private best = Number(storage("pj-best-2")) || 0;
+  private oldBest = Number(storage("pj-best")) || 0;
   private prev = { x: 0, y: 0, pitch: 0 };
   private acc = 0;
   private last = 0;
@@ -152,6 +155,7 @@ export class Game {
     this.rider = createRider();
     this.rider.y = this.gen.track.heightAt(this.rider.x);
     this.score = new Score();
+    this.score.onBank = (b) => this.banked(b);
     this.director = new Director(seed);
     this.omensSeen = 0;
     this.omens.clear();
@@ -210,6 +214,8 @@ export class Game {
         this.fx.sparks(V.set(r.x, r.y + 1, 0.4), 10 * e.total, "#c6ff3d", 0.6);
         break;
       case "land": {
+        // The thumb that was flipping starts over, so it doesn't become a wheelie.
+        this.input.resetDrag();
         const flowBefore = this.score.flow,
           res = this.score.handle(e)!,
           k = Math.min(1.5, e.airTime * 0.6);
@@ -239,16 +245,10 @@ export class Game {
         this.hud.landing(res, line);
         this.perfectStreak = e.grade === "perfect" ? this.perfectStreak + 1 : 0;
         if (this.perfectStreak >= 3) this.hud.banner(this.lines.pick("streak", this.depth, { n: this.perfectStreak }));
-        if (res.points >= 5000 && !(this.dadMet && Math.random() < 0.35 && this.dad("dadHype"))) this.sound.speak(line, "hype", 8);
-        if (res.points) {
-          const sp = this.screen(r.x, r.y + 1.6);
-          this.hud.floater(`+${res.points.toLocaleString("en-US")}${res.multiplier > 1 ? ` ×${res.multiplier}` : ""}`, sp.x, sp.y, res.points >= 5000);
-        }
-        if (res.points >= 5000) {
-          this.sound.play("airhorn");
-          this.fx.confetti(at.clone().setY(at.y + 1), 60);
+        if (res.points >= T.hugeAir && !(this.dadMet && Math.random() < 0.35 && this.dad("dadHype"))) this.sound.speak(line, "hype", 8);
+        if (res.points >= T.hugeAir) {
+          this.fx.confetti(at.clone().setY(at.y + 1), 40);
           this.hud.pulse("#ffd23a");
-          this.hud.flash("#ffe9a8");
         }
         if (res.tricks.length && res.name !== res.tricks.join(" + ")) this.sound.play("reel");
         if (res.flowChange > 0) {
@@ -265,7 +265,18 @@ export class Game {
         }
         break;
       }
+      case "wheelie":
+        this.score.handle(e);
+        this.input.resetDrag();
+        if (e.looped) {
+          this.hud.callout(this.lines.pick("loopOut", this.depth), "", "bad");
+          this.sound.play("sketchy");
+          this.cam.punch(4, 0.3);
+          this.buzz(60);
+        } else this.sound.play("pop");
+        break;
       case "pump": {
+        this.score.handle(e);
         if (this.mode !== "play") break;
         const sp = this.screen(r.x, r.y + 1.8);
         this.hud.floater(`PUMP! +${Math.max(1, Math.round(e.gain * 3.6))}`, sp.x, sp.y, false);
@@ -313,6 +324,19 @@ export class Game {
         this.endRun("stalled", this.lines.pick("stalled", this.depth));
         break;
     }
+  }
+  /** A line paid out: the bigger, the louder. */
+  private banked({ points, multiplier, tricks }: Banked) {
+    if (!points) return;
+    this.hud.bank(points, multiplier, tricks);
+    this.sound.play("reel");
+    this.buzz(20);
+    if (points < T.hugeLine) return;
+    this.sound.play("airhorn");
+    this.sound.play("cheer");
+    this.fx.confetti(V.set(this.rider.x, this.rider.y + 1.5, 0), 70);
+    this.hud.flash("#ffe9a8");
+    this.buzz([30, 30, 80]);
   }
   /** Vibration, on devices that have it (iPhones don't let web pages). */
   private buzz(pattern: number | number[]) {
@@ -458,7 +482,7 @@ export class Game {
     this.mode = "title";
     this.autopilot = "tricks";
     this.reset();
-    this.hud.showTitle(this.best, this.seed);
+    this.hud.showTitle(this.best, this.seed, this.oldBest);
   }
   startRun() {
     this.sound.unlock();
@@ -472,11 +496,13 @@ export class Game {
     if (this.mode === "title") return this.reset();
     if (this.ended) return;
     this.ended = true;
+    // An unbanked line goes down with PJ.
+    this.score.snag();
     const total = this.score.total,
       newBest = total > this.best;
     if (newBest) {
       this.best = total;
-      storage("pj-best", String(total));
+      storage("pj-best-2", String(total));
       this.sound.play("best");
     }
     this.hud.showEnd({
@@ -491,7 +517,7 @@ export class Game {
       depth: this.director.depth,
       omens: this.omensSeen,
     });
-    // Wade shows up for the first 200k run, then only for personal bests beyond it.
+    // Wade shows up for the first million-point run, then only for personal bests beyond it.
     if (total >= T.wadeScore && newBest) this.showWade();
     else if (this.dadMet && reason !== "stalled") {
       this.dadAt = -99;
@@ -626,10 +652,11 @@ export class Game {
     while (this.acc >= dt) {
       this.prev = { x: r.x, y: r.y, pitch: r.pitch };
       const actions = this.autopilot === "tricks" ? stuntActions(r, track) : this.autopilot ? botActions(r, track) : this.input.actions();
+      this.hud.lean = actions.spin;
       this.wasGrabbing = r.grabBlend > 0;
       for (const e of step(r, actions, track, dt)) this.handle(e);
       if (r.state === "riding" || r.state === "air") this.snags.tick(dt);
-      if (r.state === "riding" || r.state === "air") this.score.tick(dt, r.state === "riding", r.distance);
+      if (r.state === "riding" || r.state === "air") this.score.tick(dt, r.state === "riding", r.distance, r.wheelie);
       this.acc -= dt;
     }
     this.checkApex(r, track);
@@ -650,7 +677,7 @@ export class Game {
       speed = 0;
     } else
       this.riderView.update(
-        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, grab: r.grab, grabBlend: r.grabBlend, wobble: r.wobble },
+        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, grab: r.grab, grabBlend: r.grabBlend, wobble: r.wobble, wheelie: r.wheelie, lean: r.wheelie * r.tilt * T.wheelieAngle },
         speed,
         elapsed,
       );
@@ -677,7 +704,7 @@ export class Game {
     this.sound.mood = this.rocket.active && this.rocket.phase !== "catch" ? "warp" : "run";
     this.sound.ride(speed, r.state === "riding", r.state === "air");
     this.hud.update(r, this.score.total, this.score.flow, this.best);
-    this.hud.air(r);
+    this.hud.line(r, this.score);
     this.hud.snag(this.snags.left, this.snags.total);
     this.hud.stroke(r.stroke / T.pumpStroke);
     this.updatePopCue(r, track);

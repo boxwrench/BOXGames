@@ -1,6 +1,6 @@
 import type { Track } from "../track/track";
 import { T } from "../tuning";
-import type { Rider } from "./rider";
+import { GRABS, type Rider } from "./rider";
 /**
  * The Pikeminnow Rocket's drop zone: just past the sweet spot of the first designed landing at least `meters` ahead,
  * so PJ comes back to earth on a downslope with speed, the way a real landing would.
@@ -36,8 +36,11 @@ export function dropRider(r: Rider, track: Track, x: number) {
     popped: false,
     grab: -1,
     grabBlend: 0,
-    grabTime: [0, 0, 0],
-    grabRelease: [NaN, NaN, NaN],
+    grabTime: Array(GRABS).fill(0),
+    grabRelease: Array(GRABS).fill(NaN),
+    wheelie: 0,
+    tilt: 0,
+    wheelieTime: 0,
     apexTime: NaN,
     airTime: 0,
     state: "riding",

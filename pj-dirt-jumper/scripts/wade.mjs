@@ -22,7 +22,7 @@ for (const [name, viewport, mobile] of [
     g.rocketAt = 1e9;
   });
   await page.waitForTimeout(2000);
-  await page.evaluate(() => (window.game.score.award(250000), window.game.crash()));
+  await page.evaluate(() => (window.game.score.award(1250000), window.game.crash()));
   await page.waitForTimeout(4500);
   const shown = await page.evaluate(() => document.querySelector("[data-wade]").classList.contains("go"));
   if (!shown) problems.push(`${name}: Wade didn't show`);

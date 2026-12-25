@@ -101,3 +101,44 @@ test("a rider who pumps and pops keeps rolling; a coaster soon stalls or bails",
   assert.ok(coaster.state === "stalled" || coaster.state === "bailed", coaster.state);
   assert.ok(coaster.x < 1200, `coaster rolled ${coaster.x.toFixed(0)} m`);
 });
+const LEAN: Actions = { ...NO_ACTIONS, spin: -1 };
+test("feathering keeps a wheelie up; holding on loops out without ending the run", () => {
+  const feather = (seconds: number) => {
+    const r = Object.assign(createRider(), { x: 0, v: 14 }),
+      events: SimEvent[] = [];
+    for (let i = 0; i < seconds * T.simHz; i++) events.push(...step(r, r.tilt < 0.45 ? LEAN : NO_ACTIONS, line(0), dt));
+    return { r, events };
+  };
+  const up = feather(3);
+  assert.equal(up.r.wheelie, 1);
+  assert.ok(up.r.pitch > 0.2);
+  const held = ride(line(0), LEAN, 3, 14);
+  assert.ok(held.events.some((e) => e.type === "wheelie" && e.looped));
+  assert.equal(held.r.state, "riding");
+});
+test("letting a wheelie down reports it, nose wheelies too, but a twitch doesn't", () => {
+  const lower = (spin: number, hold: number) => {
+    const r = Object.assign(createRider(), { x: 0, v: 14 }),
+      events: SimEvent[] = [];
+    for (let i = 0; i < 2 * T.simHz; i++) events.push(...step(r, i * dt < hold ? { ...NO_ACTIONS, spin } : NO_ACTIONS, line(0), dt));
+    return events.find((e) => e.type === "wheelie");
+  };
+  const back = lower(-1, 0.5),
+    nose = lower(1, 0.5);
+  assert.ok(back?.type === "wheelie" && back.dir === "back" && !back.looped && back.seconds > 0.5);
+  assert.ok(nose?.type === "wheelie" && nose.dir === "front");
+  assert.equal(lower(-1, 0.05), undefined);
+});
+test("a wheelie carried off a lip still counts", () => {
+  const t = new Track();
+  t.add({ x: -100, y: 0, m: 0 });
+  t.add({ x: 14, y: 0, m: 0 });
+  t.add({ x: 20, y: 1.5, m: 0.7 });
+  t.add({ x: 400, y: -1, m: 0 });
+  t.jumps.push({ kind: "double", lipX: 20, landX: 30 });
+  const r = Object.assign(createRider(), { x: 8, v: 14 }),
+    events: SimEvent[] = [];
+  while (r.state === "riding") events.push(...step(r, r.tilt < 0.4 ? LEAN : NO_ACTIONS, t, dt));
+  assert.deepEqual(events.map((e) => e.type), ["wheelie", "takeoff"]);
+  assert.equal(r.wheelie, 0);
+});

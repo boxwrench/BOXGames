@@ -7,6 +7,8 @@ export interface Actions {
   grab: [boolean, boolean, boolean];
 }
 export const NO_ACTIONS: Actions = { pump: false, spin: 0, grab: [false, false, false] };
+/** Three buttons × three directions. */
+export const GRABS = 9;
 export type RiderState = "riding" | "air" | "bailed" | "stalled";
 export type Grade = "perfect" | "buttery" | "clean" | "sketchy";
 export type BailReason = "cased" | "huck" | "sideways";
@@ -15,6 +17,7 @@ export type SimEvent =
   | { type: "stalled" }
   | { type: "pump"; gain: number }
   | { type: "deck"; deck: Deck }
+  | { type: "wheelie"; dir: "back" | "front"; seconds: number; looped: boolean }
   | { type: "pop"; perfect: boolean }
   | { type: "takeoff"; speed: number }
   | { type: "flip"; dir: "back" | "front"; total: number }
@@ -56,12 +59,16 @@ export interface Rider {
   /** Lip of the current air, and whether this air has been popped (late pops allowed until latePop). */
   lipX: number;
   popped: boolean;
-  /** Grab currently held (−1 none) and its pose blend 0…1. */
+  /** Wheelie: 0 none, 1 back wheel, −1 nose; how far up the bike is (0…1 = looped out) and for how long. */
+  wheelie: number;
+  tilt: number;
+  wheelieTime: number;
+  /** Grab currently held (−1 none) and its pose blend 0…1. Id = button + 3 × variant (0 alone, 1 back, 2 forward). */
   grab: number;
   grabBlend: number;
-  grabTime: [number, number, number];
+  grabTime: number[];
   /** Air time at which each grab was last let go (NaN = not this air). */
-  grabRelease: [number, number, number];
+  grabRelease: number[];
   /** Air time of the top of the arc (NaN until reached). */
   apexTime: number;
   airTime: number;
@@ -92,8 +99,11 @@ export const createRider = (): Rider => ({
   popped: false,
   grab: -1,
   grabBlend: 0,
-  grabTime: [0, 0, 0],
-  grabRelease: [NaN, NaN, NaN],
+  grabTime: Array(GRABS).fill(0),
+  grabRelease: Array(GRABS).fill(NaN),
+  wheelie: 0,
+  tilt: 0,
+  wheelieTime: 0,
   apexTime: NaN,
   airTime: 0,
   state: "riding",
@@ -124,6 +134,7 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.preload = a.pump ? Math.min(1, r.preload + dt / T.preloadSeconds) : 0;
   r.pump = a.pump;
   r.wobble = Math.max(0, r.wobble - dt);
+  balance(r, a, dt, events);
   if (r.deck && r.x >= r.deck.x1) r.deck = undefined;
   const surface = r.deck?.line ?? track,
     slope = surface.slopeAt(r.x),
@@ -135,14 +146,14 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   // but gravity can carry PJ faster (up to hardSpeed), so descents and climbs trade speed without losing it.
   // Pumping the flats also claws back a share of the rolling losses: a little help, never a free ride.
   // One press is one push: it runs out, then holding on only drags until PJ lets go.
-  if (a.pump && toLip > T.lipFace && !r.wobble) {
+  if (a.pump && toLip > T.lipFace && !r.wobble && !r.wheelie) {
     if (r.stroke > 0) {
       const before = r.v;
       r.v = boost(r.v, (T.pumpGain * -sin * T.curvatureFactor + T.pumpPush * (T.rollingResistance + T.drag * r.v * r.v)) * dt, T.maxSpeed);
       r.gained += r.v - before;
       r.stroke = Math.max(0, r.stroke - dt);
     } else r.v -= T.pumpTire * dt;
-  } else if (!a.pump) {
+  } else if (!a.pump || r.wheelie) {
     if (r.gained >= T.pumpGood) events.push({ type: "pump", gain: r.gained });
     r.gained = 0;
     r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
@@ -151,6 +162,7 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   const nx = r.x + r.v * cos * dt;
   r.distance += r.v * dt;
   if (jump && nx >= jump.lipX && r.v >= T.minLaunchSpeed) {
+    endWheelie(r, events);
     const angle = track.angleAt(jump.lipX - 1e-6),
       manual = r.popLip === jump.lipX,
       // Every lip gives some lift; a manual pop replaces it with more.
@@ -171,8 +183,8 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
       flips: 0,
       grab: -1,
       grabBlend: 0,
-      grabTime: [0, 0, 0],
-      grabRelease: [NaN, NaN, NaN],
+      grabTime: Array(GRABS).fill(0),
+      grabRelease: Array(GRABS).fill(NaN),
       apexTime: NaN,
       airTime: 0,
       pop: 0,
@@ -190,7 +202,7 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.x = nx;
   const on = r.deck && nx < r.deck.x1 ? r.deck.line : track;
   r.y = on.heightAt(nx);
-  r.pitch = on.angleAt(nx);
+  r.pitch = on.angleAt(nx) + r.wheelie * r.tilt * T.wheelieAngle;
   if (r.popLip < r.x) {
     r.pop = 0;
     r.popLip = NaN;
@@ -201,6 +213,24 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     events.push({ type: "stalled" });
   }
   return events;
+}
+/** Riding on one wheel: holding tips the bike farther, letting go drops it, and the middle never quite holds still. */
+function balance(r: Rider, a: Actions, dt: number, events: SimEvent[]) {
+  const dir = Math.abs(a.spin) > T.wheelieSpin ? -Math.sign(a.spin) : 0;
+  if (!r.wheelie) {
+    if (!dir || r.wobble) return;
+    Object.assign(r, { wheelie: dir, tilt: 0.1, wheelieTime: 0 });
+  }
+  r.wheelieTime += dt;
+  r.tilt += ((dir === r.wheelie ? T.wheelieUp : -T.wheelieDown) + (r.tilt - 0.5) * T.wheelieTip) * dt;
+  if (r.tilt >= 1) {
+    r.wobble = T.wobbleSeconds;
+    endWheelie(r, events, true);
+  } else if (r.tilt <= 0) endWheelie(r, events);
+}
+function endWheelie(r: Rider, events: SimEvent[], looped = false) {
+  if (r.wheelie && (looped || r.wheelieTime >= T.wheelieMin)) events.push({ type: "wheelie", dir: r.wheelie > 0 ? "back" : "front", seconds: r.wheelieTime, looped });
+  r.wheelie = r.tilt = r.wheelieTime = 0;
 }
 /**
  * Lip magnetism: adjusts horizontal speed (never lift) so an arc from (x0, y0) comes down on the landing ramp, at the
@@ -250,7 +280,9 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   // A still, held thumb tucks PJ into a dive; letting go floats. Legs recover in the air.
   const g = T.airGravity * (a.pump && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
   if (!a.pump) r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
-  const held = a.grab.findIndex(Boolean);
+  // The direction held as the button goes down picks the trick; changing direction later doesn't change it.
+  const button = a.grab.findIndex(Boolean),
+    held = button < 0 ? -1 : r.grab >= 0 && r.grab % 3 === button ? r.grab : button + 3 * (a.spin < -T.diveSpin ? 1 : a.spin > T.diveSpin ? 2 : 0);
   if (r.grab >= 0 && held !== r.grab) r.grabRelease[r.grab] = r.airTime;
   r.grab = held;
   r.grabBlend = clamp(r.grabBlend + (held >= 0 ? dt : -dt) / T.grabBlend, 0, 1);

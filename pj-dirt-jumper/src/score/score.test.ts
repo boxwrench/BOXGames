@@ -10,14 +10,56 @@ test("flip points follow the spec table", () => {
   assert.deepEqual([0, 1, 2, 3, 4].map(flipPoints), [0, 500, 1200, 2000, 3000]);
   assert.equal(flipName("front", 2), "Double Frontflip");
 });
-test("air points: base x distinct tricks x Flow x landing", () => {
+test("an air adds base x landing to the line, which banks at multiplier x Flow", () => {
   const s = new Score(),
     res = s.handle(land([flip(1), grab(0, 0.5)]))!;
   assert.equal(res.base, 500 + 5 * T.grabPointsPerTenth);
   assert.equal(res.multiplier, 2);
-  assert.equal(res.points, 800 * 2 * 1 * 1.5);
   assert.equal(res.name, "Bluegill Backflip");
-  assert.equal(s.airPoints, 2400);
+  assert.equal(s.airPoints, 0, "nothing is safe until it banks");
+  assert.equal(s.line.points, 800 * 1.5);
+  s.bank();
+  assert.equal(s.airPoints, 800 * 1.5 * 2 * (1 + 2 * T.flowScore));
+});
+test("a line links jumps, banks after 1.2 s of plain riding, and pumps and wheelies hold it", () => {
+  const s = new Score(),
+    paid: number[] = [],
+    plain = (seconds: number, wheelie = 0) => {
+      for (let i = 0; i < seconds * 100; i++) s.tick(0.01, true, 0, wheelie);
+    };
+  s.onBank = (b) => paid.push(b.multiplier);
+  s.handle(land([flip(1)], "clean"));
+  plain(1);
+  s.handle({ type: "pump", gain: 2 });
+  plain(1);
+  plain(3, 1);
+  s.handle({ type: "wheelie", dir: "back", seconds: 3, looped: false });
+  s.handle(land([grab(8)], "clean"));
+  assert.deepEqual(s.line.labels, ["Backflip", "Wheelie", "Fish Slap"]);
+  assert.deepEqual(paid, []);
+  plain(1.3);
+  assert.deepEqual(paid, [3]);
+  assert.equal(s.line.active, false);
+});
+test("repeats go stale: 100, 60, 30, then 10 %, and never raise the multiplier", () => {
+  const s = new Score(),
+    added = [1, 2, 3, 4, 5].map(() => {
+      const before = s.line.points;
+      s.handle(land([flip(1)], "clean"));
+      return Math.round(s.line.points - before);
+    });
+  assert.deepEqual(added, [500, 300, 150, 50, 50]);
+  assert.equal(s.line.multiplier, 1);
+});
+test("a snag loses the line and Flow; looping out only banks it", () => {
+  const s = new Score();
+  s.handle(land([flip(1)]));
+  s.snag();
+  s.bank();
+  assert.equal(s.airPoints + s.flow, 0);
+  s.handle(land([flip(1)], "clean"));
+  s.handle({ type: "wheelie", dir: "back", seconds: 2, looped: true });
+  assert.equal(s.airPoints, 500);
 });
 test("a perfect pop adds its bonus to the next landing only", () => {
   const s = new Score();
@@ -25,11 +67,16 @@ test("a perfect pop adds its bonus to the next landing only", () => {
   assert.equal(s.handle(land([flip(1)], "clean"))!.base, 500 + T.perfectPopPoints);
   assert.equal(s.handle(land([flip(1)], "clean"))!.base, 500);
 });
-test("sketchy landings bank half; Flow scales later scores", () => {
+test("a sketchy landing halves the whole line; Flow scales what banks", () => {
   const s = new Score();
-  assert.equal(s.handle(land([flip(1)], "sketchy"))!.points, 250);
-  s.flow = 4;
-  assert.equal(s.handle(land([flip(1)], "clean"))!.points, 500 * (1 + 4 * T.flowScore));
+  s.handle(land([flip(1)], "clean"));
+  s.handle(land([grab(0, 0.5)], "sketchy"));
+  assert.equal(s.line.points, (500 + 300) / 2);
+  const t = new Score();
+  t.flow = 4;
+  t.handle(land([flip(1)], "clean"));
+  t.bank();
+  assert.equal(t.airPoints, 500 * (1 + 4 * T.flowScore));
 });
 test("Flow: +2 perfect, +1 buttery, -1 sketchy, capped 0..5", () => {
   const s = new Score();
@@ -68,12 +115,16 @@ test("fishing combo names", () => {
   assert.equal(comboName([grab(2, 0.4, 0.9)], 1), "Catch-and-Release");
   assert.equal(comboName([grab(2, 0.4, 0.5)], 1), undefined);
   assert.equal(comboName([flip(1)], 1), undefined);
+  assert.equal(comboName([grab(3), grab(4), grab(5)], 1), "Full Tackle Box", "any trick from each button");
+  assert.equal(comboName([grab(6), grab(7), grab(8)], 1), "Department of Fish & Weird");
+  assert.equal(comboName([flip(1), grab(8)], 1), "Flipped Fillet");
   assert.deepEqual(trickNames([flip(1), grab(2)]), ["Backflip", "No-Hander"]);
 });
 test("score total is distance plus banked air, and the best air is kept", () => {
   const s = new Score();
   s.handle(land([flip(1)]));
   s.handle(land([flip(2)]));
+  s.bank();
   s.tick(0.01, true, 123.7);
   assert.equal(s.total, 123 + s.airPoints);
   assert.equal(s.best?.name, "The Double Hookset");
@@ -82,6 +133,20 @@ test("the depth/omen bonus multiplies air points; awards add straight to the sco
   const s = new Score();
   s.bonus = 2;
   assert.equal(s.handle(land([flip(1)], "clean"))!.points, 1000);
+  s.bank();
   s.award(750);
   assert.equal(s.airPoints, 1750);
+});
+test("repeating everything runs a line out of time, even with wheelies and pumps", () => {
+  const s = new Score();
+  let banked = 0;
+  s.onBank = () => banked++;
+  for (let jump = 0; jump < 12 && !banked; jump++) {
+    s.handle(land([flip(1)], "clean"));
+    for (let i = 0; i < 100; i++) s.tick(0.01, true, 0, 1);
+    s.handle({ type: "wheelie", dir: "back", seconds: 1, looped: false });
+    s.handle({ type: "pump", gain: 2 });
+    for (let i = 0; i < 50; i++) s.tick(0.01, true, 0);
+  }
+  assert.equal(banked, 1);
 });
