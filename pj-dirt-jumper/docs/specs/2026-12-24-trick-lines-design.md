@@ -106,6 +106,12 @@ A grab button plus the direction held when it's pressed picks the trick, giving 
 - Omens may now change physics. Every one must return PJ to a landing checked in simulation, as the Pikeminnow
   Rocket already does (`sim/slipstream.ts`). Other omens stay as they are.
 
+As built (2026-12-26): every throw is solved backwards from the landing ramp's own angle (`sim/sling.ts`), so it always
+arrives lined up, and PJ rides away at the trail's own pace. The hook is free to cast at and lets go 45 m up for about
+5 s of tricks. The trout (`sim/trout.ts`) rises under the trail for 90 m, and its tail throws PJ onto a landing. The hook
+now comes at 1,000 m, before the fish rain, so more runs meet a playable omen. `?omen=giantHook` (or `landTrout`,
+`lakeSky`) summons one every 25 s to try it.
+
 ## 6. Checks
 
 Automated, on many seeds, with robot riders that include Flow, scoring and snags:

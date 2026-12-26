@@ -1,5 +1,5 @@
 import { mulberry32 } from "../rng";
-import { Track, type DeckKind, type Jump, type JumpKind } from "./track";
+import { Track, type CastKind, type DeckKind, type Jump, type JumpKind } from "./track";
 import { tierAt } from "./tiers";
 import { createRider, step, type Grade, type Rider } from "../sim/rider";
 import { botActions } from "../sim/bot";
@@ -38,10 +38,13 @@ export class TrackGen {
   private readonly rand: () => number;
   /** Its own dice, so high lines never change the trail underneath. */
   private readonly deckRand: () => number;
+  /** And their own for cast targets. */
+  private readonly castRand: () => number;
   private refLip = NaN;
   constructor(seed: number) {
     this.rand = mulberry32(seed);
     this.deckRand = mulberry32(seed ^ 0x5ec7dec);
+    this.castRand = mulberry32(seed ^ 0xca57);
     this.track.add({ x: 0, y: 6, m: 0 });
     this.section("runin", [
       [12, -3, -0.45],
@@ -188,6 +191,10 @@ export class TrackGen {
     }
     for (const [x, y, mm] of points) this.track.add({ x, y, m: mm });
     if (jump.aim && lipX > T.deckFrom && this.deckRand() < T.deckChance) this.deck(jump);
+    if (jump.aim && lipX > T.castFrom && this.castRand() < T.castChance) {
+      const kinds: CastKind[] = ["bobber", "duck", "fish"];
+      jump.target = { kind: kinds[Math.floor(this.castRand() * kinds.length)], x: lipX + 0.5 * (jump.landX - lipX), y: apex + 4.5 };
+    }
     this.track.sections.push({ kind, x0, x1: this.track.end });
   }
 }

@@ -24,6 +24,11 @@ import { PikeminnowRocket } from "./weird/rocket";
 import { Quality } from "./render/quality";
 import { Carry } from "./sim/carry";
 import { dropPoint } from "./sim/slipstream";
+import { reelPlan, sling, slingArc, targetInReach } from "./sim/sling";
+import { troutBack } from "./sim/trout";
+import { TroutRide } from "./weird/trout";
+import { HookReel } from "./weird/reel";
+import { CastView } from "./render/castView";
 import { recover, Snags } from "./sim/snag";
 import { T } from "./tuning";
 import { wadeQuote } from "./wade";
@@ -57,7 +62,13 @@ export class Game {
   readonly rocket: PikeminnowRocket;
   /** Lowers the render resolution on devices that can't keep up. */
   private quality = new Quality(Math.min(devicePixelRatio, 2));
+  readonly casts = new CastView();
+  readonly trout: TroutRide;
+  private readonly reel = new HookReel();
   private rocketAt = -99;
+  /** `?omen=giantHook` (or any other) summons it soon after the start and again every 25 s, to try it out. */
+  private readonly tryOmen = OMENS.find((o) => o.kind === new URLSearchParams(location.search).get("omen"))?.kind;
+  private tryIn = 0;
   /** Whatever has hold of PJ instead of the physics. */
   readonly carry = new Carry();
   private omensSeen = 0;
@@ -105,7 +116,7 @@ export class Game {
     this.autopilot = q === null ? false : q === "tricks" ? "tricks" : "bot";
     this.stage = createStage(container);
     this.hud = new Hud(container);
-    this.input = new Input(window, this.hud.pad, this.hud.flipButtons, this.hud.grabButtons);
+    this.input = new Input(window, this.hud.pad, this.hud.flipButtons, this.hud.grabButtons, this.hud.castButton);
     this.gen = new TrackGen(seed);
     this.rider = createRider();
     this.trackView = new TrackView(this.gen.track);
@@ -122,7 +133,8 @@ export class Game {
       screen: (x, y, z = 0) => this.screen(x, y, z),
     });
     this.rocket = new PikeminnowRocket(this.fx);
-    this.stage.scene.add(this.backdrop.root, this.trackView.root, this.riderView.root, this.fx.root, this.trail.mesh, this.omens.root, this.rocket.root);
+    this.trout = new TroutRide(this.fx);
+    this.stage.scene.add(this.backdrop.root, this.trackView.root, this.riderView.root, this.fx.root, this.trail.mesh, this.omens.root, this.rocket.root, this.casts.root, this.trout.root);
     this.hud.onRestart = () => this.reset();
     this.hud.onMute = () => {
       this.sound.toggle();
@@ -162,6 +174,10 @@ export class Game {
     this.omensSeen = 0;
     this.omens.clear();
     this.carry.cancel();
+    this.casts.clear();
+    this.trout.clear();
+    this.input.takeCast();
+    this.tryIn = 4;
     this.rocketAt = -99;
     this.prev = { x: this.rider.x, y: this.rider.y, pitch: this.rider.pitch };
     this.acc = 0;
@@ -284,13 +300,25 @@ export class Game {
         break;
       }
       case "deck": {
-        const points = Math.round(T.deckPoints * this.director.mult);
+        const trout = e.deck.kind === "trout",
+          points = Math.round((trout ? T.troutPoints : T.deckPoints) * this.director.mult);
         this.score.award(points);
-        this.hud.callout(this.lines.pick("highLine", this.depth), "", "trick", `+${points.toLocaleString("en-US")}`);
+        if (trout) this.buzz([20, 40, 20]);
+        this.hud.callout(this.lines.pick(trout ? "trout" : "highLine", this.depth), "", trout ? "huge" : "trick", `+${points.toLocaleString("en-US")}`);
         this.fx.sparks(at.clone().setY(r.y + 0.5), 24, "#ffe7a0");
         this.sound.play("reel");
         break;
       }
+      case "flick":
+        this.apexDone = true;
+        this.hud.callout(this.lines.pick("flick", this.depth), "", "huge");
+        this.hud.zoomBurst();
+        this.sound.play("slam");
+        this.sound.play("whoosh");
+        this.cam.punch(12, 0.5);
+        this.fx.clods(at, 30, V2.set(6, 6), 4, "#7a5a3a");
+        this.buzz(60);
+        break;
       case "bail":
         this.snagged = this.mode === "play" && this.snags.mistake(r.distance) === "snag";
         if (this.snagged) this.score.snag();
@@ -344,9 +372,15 @@ export class Game {
   }
   /** Back on the bike after a snag, rolling. */
   private remount() {
-    const r = this.rider;
+    const r = this.rider,
+      fell = this.riderView.focus().x;
     this.riderView.reassemble();
     recover(r, this.gen.track);
+    // A crash out of a long throw can end far from where PJ gets back on.
+    if (Math.abs(r.x - fell) > 10) this.cam.snap();
+    // If the trout is up right there, PJ gets back on the trout.
+    const { trout } = this.gen.track;
+    if (trout && r.x >= trout.x0 && r.x < trout.x1) Object.assign(r, { deck: trout, y: trout.line.heightAt(r.x), pitch: trout.line.angleAt(r.x) });
     this.prev = { x: r.x, y: r.y, pitch: r.pitch };
     this.acc = 0;
     this.trail.clear();
@@ -398,7 +432,7 @@ export class Game {
   /** The Pikeminnow Rocket swoops in and hooks PJ at the top of a big air (also a test hook: `game.launchRocket()`). */
   launchRocket() {
     const r = this.rider;
-    if (!this.carry.take(this.rocket, r)) return;
+    if (this.gen.track.trout || !this.carry.take(this.rocket, r)) return;
     this.rocketAt = this.clock;
     this.gen.ensure(r.x + T.rocketMeters + 300);
     const drop = dropPoint(this.gen.track, r.x, T.rocketMeters);
@@ -413,6 +447,86 @@ export class Game {
     this.sound.play("whoosh");
     this.sound.speak("Pikeminnow rocket! Hold on!", "hype");
   }
+  /** What a cast would do right now, if anything. */
+  private castable(r: Rider, track: Track) {
+    if (this.carry.active || track.trout) return undefined;
+    if (this.omens.baited && (r.state === "riding" || r.state === "air")) return { bait: this.omens.bait };
+    const target = targetInReach(track, r),
+      arc = target && slingArc(track, r.x, r.y, airGravity(r));
+    return target && arc ? { target, arc } : undefined;
+  }
+  /** Offers a cast when something is in reach, and does it when the button goes down. */
+  private updateCast(r: Rider, track: Track) {
+    const pressed = this.input.takeCast(),
+      now = this.castable(r, track);
+    if (!now) return this.hud.cast(null);
+    const free = !!now.bait,
+      ready = free || this.score.flow >= T.castFlow,
+      spot = now.bait ?? now.target,
+      p = this.screen(spot.x, spot.y);
+    this.hud.cast({ ...p, free, ready });
+    if (!pressed && !(this.autopilot === "tricks" && ready)) return;
+    if (now.bait) return this.takeBait(r, track);
+    if (!this.score.spendFlow(T.castFlow)) {
+      this.hud.floater(this.lines.pick("noFlow", this.depth), p.x, p.y, false);
+      return;
+    }
+    now.target.used = true;
+    sling(r, now.arc);
+    this.score.cast();
+    this.casts.hook(now.target.x, now.target.y);
+    // The throw is PJ's: no rocket, just a beat of slow motion to pick the next trick.
+    this.apexDone = true;
+    this.slowmo = 0.3;
+    this.hud.callout(this.lines.pick("cast", this.depth), "", "trick");
+    this.hud.zoomBurst();
+    this.sound.play("reel");
+    this.sound.play("whoosh");
+    this.cam.punch(8, 0.2);
+    this.fx.sparks(V.set(now.target.x, now.target.y, 0.2), 22, "#8ff7ff", 0.7);
+    this.buzz(25);
+  }
+  /** PJ takes the bait: the giant hook hauls him into the sky. */
+  private takeBait(r: Rider, track: Track) {
+    this.gen.ensure(r.x + 700);
+    const plan = reelPlan(track, r.x);
+    if (!plan || !this.carry.take(this.reel, r)) return;
+    this.casts.hook(this.omens.bait.x, this.omens.bait.y);
+    this.reel.start(r.x, r.y, plan);
+    Object.assign(r, { ...freshAir(), state: "air", pump: false, preload: 0, grab: 2, grabBlend: 1, vy: 0 });
+    this.omens.reel(true);
+    this.slowmo = 0;
+    this.hud.hang(null);
+    const points = Math.round(T.reelPoints * this.director.mult);
+    this.score.award(points);
+    this.hud.callout(this.lines.pick("reeled", this.depth), "", "huge", `+${points.toLocaleString("en-US")}`);
+    this.sound.play("reel");
+    this.sound.play("whoosh");
+    this.cam.punch(10, 0.5);
+    this.buzz([30, 30, 60]);
+  }
+  /** The Land Trout comes up under the trail ahead. */
+  private raiseTrout(r: Rider) {
+    const speed = r.state === "air" ? r.vx : r.v,
+      ahead = Math.max(34, speed * 2.4);
+    this.gen.ensure(r.x + ahead + T.troutLength + T.slingReach + 260);
+    const back = this.gen.track.trout ? undefined : troutBack(this.gen.track, r.x, ahead);
+    this.omens.ridden = !!back;
+    if (!back) return;
+    this.gen.track.trout = back;
+    this.trout.start(back);
+  }
+  /** Omens PJ can play in: lake air is slow and floaty, and the trout leaves once PJ is off it. */
+  private playable(r: Rider, dt: number, x: number, track: Track) {
+    // Gravity only changes with the wheels on the ground, so every flight lands where it was aimed.
+    if (r.state !== "air") r.gravity = this.omens.left("lakeSky") > 0 ? T.lakeGravity : 1;
+    this.hud.lake(this.omens.left("lakeSky") > 1);
+    if (this.trout.update(dt, x, (gx) => track.heightAt(gx))) track.trout = undefined;
+    if (this.tryOmen && this.mode === "play" && (this.tryIn -= dt) <= 0 && !this.carry.active && !track.trout) {
+      this.tryIn = 25;
+      this.summon(this.tryOmen);
+    }
+  }
   /** Something is carrying PJ: it owns their position until touchdown, then the sim takes over again. */
   private carried(r: Rider, dt: number, track: Track) {
     const by = this.carry.carriedBy(this.rocket) ? "rocket" : "",
@@ -422,6 +536,12 @@ export class Game {
       this.sound.play("warp");
       this.hud.flash("#dff6ff");
       this.cam.punch(14, 0.5);
+    } else if (event === "released") {
+      this.omens.reel(false);
+      this.apexDone = true;
+      this.hud.callout("LET GO!", "Trick all the way down!", "trick");
+      this.sound.play("whoosh");
+      this.cam.punch(8, 0.2);
     } else if (event === "landed" && by === "rocket") this.rocketLanding(r);
   }
   /** Back on the dirt, flat out, with a hero landing. */
@@ -534,7 +654,7 @@ export class Game {
   }
   /** Shows the pop ring over the next lip for the last 0.9 s of the approach. */
   private updatePopCue(r: Rider, track: Track) {
-    const jump = r.state === "riding" ? track.nextJump(r.x) : undefined,
+    const jump = r.state === "riding" && r.deck?.kind !== "trout" ? track.nextJump(r.x) : undefined,
       t = jump ? (jump.lipX - r.x) / Math.max(r.v, 1) : Infinity;
     if (!jump || t > 0.9) return this.hud.popCue(null);
     const p = new THREE.Vector3(jump.lipX, track.heightAt(jump.lipX) + 0.9, 0).project(this.stage.camera),
@@ -562,6 +682,7 @@ export class Game {
       this.dadAt = this.clock;
       this.dadIn = 30 + Math.random() * 20;
     } else {
+      if (kind === "landTrout") this.raiseTrout(this.rider);
       this.omens.start(kind, duration);
       // Dad Bluegill has opinions about the Bass God's boy.
       const run = this.director;
@@ -641,6 +762,7 @@ export class Game {
       if (r.state === "riding" || r.state === "air") this.score.tick(dt, r.state === "riding", r.distance, r.wheelie);
       this.acc -= dt;
     }
+    this.updateCast(r, track);
     this.checkApex(r, track);
     this.gen.ensure(r.x + 240);
     const tier = tierAt(r.x).name;
@@ -659,11 +781,14 @@ export class Game {
       speed = 0;
     } else
       this.riderView.update(
-        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, grab: r.grab, grabBlend: r.grabBlend, wobble: r.wobble, wheelie: r.wheelie, lean: r.wheelie * r.tilt * T.wheelieAngle },
+        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, grab: r.grab, grabBlend: r.grabBlend, wobble: r.wobble, wheelie: r.wheelie, lean: r.wheelie * r.tilt * T.wheelieAngle, cast: this.casts.rod, swim: r.gravity === T.lakeGravity },
         speed,
         elapsed,
       );
     this.deepWater(r, elapsed, x, y);
+    this.playable(r, elapsed, x, track);
+    this.casts.update(elapsed, x, track, this.riderView.rodTip());
+    if (r.gravity === T.lakeGravity && !this.riderView.yard && Math.random() < elapsed * 14) this.fx.dust(V.set(x + 0.3, y + 1.9, 0.3), 1, { size: 0.35, spread: 0.3, rise: 2.5, life: 1.1, color: "#dffcff", alpha: 0.8 });
     this.chatter(elapsed, r);
     this.emit(elapsed, r, x, y, pitch);
     this.trail.update(V.set(x - 0.2 * Math.cos(pitch), y + 0.9, -0.1), r.state === "air" && !this.riderView.yard, this.score.flow >= T.flowMax || this.carry.active, elapsed);
@@ -673,7 +798,7 @@ export class Game {
     this.trackView.update(x);
     // Towed, the world rushes by at rocket speed but the camera stays locked tight on PJ and the ride.
     if (this.carry.warp > 0) this.cam.snap();
-    this.cam.update(x, y, track.heightAt(x), this.carry.active ? Math.min(speed, 16) : speed, real, innerHeight > innerWidth);
+    this.cam.update(x, y, track.heightAt(x), this.carry.active ? Math.min(speed, 16) : speed, real, innerHeight > innerWidth, this.carry.carriedBy(this.reel));
     this.stage.renderer.domElement.style.filter = this.carry.warp > 0.01 ? `saturate(${1 + this.carry.warp * 0.8}) hue-rotate(${this.carry.warp * -35}deg) contrast(${1 + this.carry.warp * 0.15})` : "";
     const ground = track.heightAt(x);
     this.backY = Number.isNaN(this.backY) ? ground : this.backY + (ground - this.backY) * Math.min(1, real * 1.5);

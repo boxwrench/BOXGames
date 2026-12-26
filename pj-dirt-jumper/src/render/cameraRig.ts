@@ -18,12 +18,13 @@ export class CameraRig {
   snap() {
     this.snapNext = true;
   }
-  update(x: number, y: number, groundY: number, speed: number, dt: number, portrait: boolean) {
+  update(x: number, y: number, groundY: number, speed: number, dt: number, portrait: boolean, tight = false) {
     // Narrow portrait screens can't afford much look-ahead or PJ slides off the left edge.
     const air = Math.max(0, y - groundY),
       ahead = portrait ? 0.5 + speed * 0.12 : 3 + speed * 0.45,
       back = ((portrait ? 22 : 9.5) + speed * 0.25 + Math.min(10, air * 0.9)) * this.zoom,
-      midY = groundY + (y - groundY) * 0.6,
+      // High up, stay with PJ rather than halfway to the ground.
+      midY = Math.max(groundY + air * 0.6, y - 3),
       z = this.zoom,
       look = new THREE.Vector3(x + ahead * z, midY + 2.5 * z + (1 - z) * 1.3, 0),
       pos = new THREE.Vector3(x + ahead * 0.8 * z, midY + (3 + speed * 0.05) * z + (1 - z) * 1.5, back);
@@ -32,8 +33,9 @@ export class CameraRig {
       this.look.copy(look);
       this.snapNext = false;
     } else {
-      this.pos.lerp(pos, 1 - Math.exp(-dt * 5));
-      this.look.lerp(look, 1 - Math.exp(-dt * 6));
+      const k = tight ? 3 : 1;
+      this.pos.lerp(pos, 1 - Math.exp(-dt * 5 * k));
+      this.look.lerp(look, 1 - Math.exp(-dt * 6 * k));
     }
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);

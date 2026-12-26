@@ -40,6 +40,10 @@ export interface RiderPose {
   /** Wheelie: +1 back wheel, −1 nose, and the bike's lean in radians. */
   wheelie: number;
   lean: number;
+  /** Rod arm thrown forward for a cast, 0…1. */
+  cast: number;
+  /** Hanging in lake water: with nothing better to do in the air, PJ swims. */
+  swim: boolean;
 }
 /** Two-bone IK: returns the joint for limbs of length l1/l2 from a to b, bending toward `bend`. */
 function joint(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, bend: THREE.Vector3) {
@@ -67,6 +71,10 @@ export class RiderView {
   private front = new THREE.Group();
   /** The bluegill PJ keeps handy for Fish Slaps. */
   private slapper = new THREE.Group();
+  /** PJ's fishing rod, out only for a cast; tip in its own space. */
+  private rod = new THREE.Group();
+  private cast = 0;
+  private swim = 0;
   private limbs: THREE.Mesh[] = [];
   private torso: THREE.Mesh;
   private head = new THREE.Group();
@@ -206,7 +214,20 @@ export class RiderView {
     this.slapper.add(slapBody, belly, slapTail, eye);
     this.slapper.visible = false;
     this.body.add(this.slapper);
+    tube(this.rod, v(-0.25, 0), v(0.25, 0), 0.035, mat("#c98d55"));
+    tube(this.rod, v(0.25, 0), v(1.9, 0.12), 0.016, mat("#1b1b1f", 0.3));
+    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 14), mat("#c6ff3d", 0.3));
+    reel.rotation.x = Math.PI / 2;
+    reel.position.set(0.12, -0.1, 0);
+    this.rod.add(reel);
+    this.rod.visible = false;
+    this.body.add(this.rod);
     this.pose(0, -1, 0);
+  }
+  /** World position of the rod's tip, where the line starts. */
+  rodTip() {
+    this.rod.updateWorldMatrix(true, false);
+    return this.rod.localToWorld(v(1.9, 0.12));
   }
   /** crouch 0…1; grab id (see GRAB_NAMES) blended in by g. */
   private pose(c: number, grab: number, g: number) {
@@ -235,6 +256,7 @@ export class RiderView {
       if (grab === 3 && z < 0) foot = lerpV(foot, v(0.62, 1.42, 0.45), g);
       if (grab === 6) foot = lerpV(foot, v(-0.95, 1.95 + Math.sin(this.time * 22 + z * 20) * 0.12, z * 4), g);
       if (grab === 7) foot = lerpV(foot, v(0.1, 1.2, z * 2.5), g);
+      if (this.swim > 0) foot = lerpV(foot, v(-0.75, 1.05 + Math.sin(this.time * 7 + (z > 0 ? 0 : Math.PI)) * 0.28, z * 1.6), this.swim * (1 - g));
       const hipZ = hip.clone().setZ(z * 0.8),
         knee = joint(foot, hipZ, 0.46, 0.46, grab === 0 ? v(0, -1) : forward);
       aim(this.limbs[i++], foot, knee);
@@ -247,17 +269,28 @@ export class RiderView {
       if (grab === 5 && z > 0) hand = lerpV(hand, v(-0.36, 1.02, z), g);
       if (grab === 6) hand = lerpV(hand, v(1.0, 1.9, z * 2.6), g);
       if (grab === 7) hand = lerpV(hand, v(0.55, 1.95, z * 2.2), g);
+      if (this.swim > 0) {
+        // A lazy breaststroke: reach out, sweep round, tuck in.
+        const s = this.time * 3.4;
+        hand = lerpV(hand, v(0.62 + Math.cos(s) * 0.38, 1.62 + Math.sin(s) * 0.1, z * (2 - Math.sin(s) * 1.3)), this.swim * (1 - g));
+      }
       if (grab === 8 && z > 0) {
         const swing = Math.sin(this.time * 16);
         hand = lerpV(hand, v(0.62 + swing * 0.12, 1.62 + swing * 0.2, 0.4), g);
         this.slapper.position.copy(hand);
         this.slapper.rotation.z = 0.35 + swing * 1.1;
       }
+      if (this.cast > 0 && z > 0) {
+        hand = lerpV(hand, v(0.5, 1.98, 0.34), this.cast);
+        this.rod.position.copy(hand);
+        this.rod.rotation.z = 1.9 - this.cast * 1.05;
+      }
       const sh = shoulder.clone().setZ(z * 0.7),
         elbow = joint(sh, hand, 0.32, 0.32, back);
       aim(this.limbs[i++], sh, elbow);
       aim(this.limbs[i++], elbow, hand);
     }
+    this.rod.visible = this.cast > 0;
     this.slapper.visible = grab === 8;
     this.slapper.scale.setScalar(Math.max(0.01, g));
     aim(this.torso, hip, shoulder);
@@ -272,6 +305,9 @@ export class RiderView {
   update(p: RiderPose, speed: number, dt: number) {
     this.time += dt;
     if (p.grab >= 0) this.shownGrab = p.grab;
+    this.cast = p.cast;
+    this.swim += ((p.swim && p.airborne ? 1 : 0) - this.swim) * Math.min(1, dt * 5);
+    if (this.swim < 0.01) this.swim = 0;
     // On one wheel the bike turns about that wheel's hub, so the tyre stays on the dirt.
     const hub = v(-0.55 * p.wheelie, WHEEL_RADIUS),
       turned = (angle: number) => hub.clone().applyAxisAngle(FACING, angle);

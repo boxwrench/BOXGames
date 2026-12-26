@@ -16,11 +16,11 @@ the sun into a Bass God").
 |---|---|---|---|
 | 1 | Bobber Moon | A giant red/white bobber rises as the moon, its line vanishing upward | — |
 | 2 | Proud Bluegill | A painted, realistic bluegill slides in: "I'm proud of you, son." (spoken via Web Speech when available) | +2,000 |
-| 3 | It's Raining Bait | Fish fall around PJ for 12 s; each one PJ touches is caught | +250 per catch |
+| 3 | Don't Take the Bait | A giant hook with a wriggling worm descends ahead of PJ; cast at it to be reeled into the sky, or it yanks away | +3,000, ×2 for 10 s |
 | 4 | Land Trout Sighted | A colossal trout with mountains and forest on its back swims through the hills (user-supplied art) | ×1.5 for 14 s |
 | 5 | The Bass God | Lightning strikes; the sun becomes a crowned, glowing largemouth; a choir sings | +5,000, ×2 for 20 s |
 | 6 | The Sky Is a Lake | The sky floods: water gradient, rising bubbles, giant fish swimming overhead | ×1.5 for 16 s |
-| 7 | Don't Take the Bait | A giant hook with a wriggling worm descends ahead of PJ, then yanks away | +3,000, ×2 for 10 s |
+| 7 | It's Raining Bait | Fish fall around PJ for 12 s; each one PJ touches is caught | +250 per catch |
 | 8 | The Tackle Box Opens | Giant painted lures (crankbait, spoon, spinnerbait, curly-tail worm, popper) drift across the sky; low ones cross PJ's path and can be snagged | ×1.5 for 14 s, +250 per lure |
 | 9 | Worm Rapture | The ground rumbles, worms burst out along the trail, then ascend into shafts of golden light | +2,500, ×1.5 for 14 s |
 | 10 | The Bass God Has a Son | Lightning, the Bass God returns with a small haloed son, Kevin ("Hi. I'm Kevin."); Dad Bluegill comments | +6,000, ×2.5 for 20 s |

@@ -94,6 +94,28 @@ export const T = {
   snagFull: 2500, // m by which the window has grown to its longest
   snagSpeed: 10, // m/s PJ remounts at, or…
   snagPace: 1, // …this multiple of the speed the trail was designed for there, whichever is faster
+  // The cast: two bars of Flow buys a slingshot into a second air
+  castFrom: 250, // m before the first target
+  castChance: 0.6, // of a jump having one
+  castFlow: 2,
+  castReach: 12, // m ahead of PJ a target can be hooked…
+  castBehind: 5, // …and m after passing it
+  castPoints: 400,
+  slingReach: 150, // m, the farthest landing a throw will aim for
+  slingTime: 1.7, // s of air a throw must give…
+  slingPace: 1.08, // times the trail's design speed that PJ rides away from a throw at, at most
+  slingLift: 4, // …and m/s of lift, so it always feels like up
+  // Playable omens
+  reelHeight: 45, // m above the landing the giant hook lets go
+  reelAhead: 14, // m it carries PJ forward at least
+  reelSeconds: 1.5,
+  reelGravity: 0.4, // PJ floats down from up there
+  reelSpeed: 40, // m/s forward at most
+  reelPoints: 2500,
+  troutLength: 90,
+  troutSpeed: 17, // m/s the trout carries PJ at, however slowly they arrive
+  troutPoints: 2000,
+  lakeGravity: 0.6, // slow, floaty air while the sky is a lake
   // Deep water (going further pays; docs/specs/2026-09-23-deep-water-omens.md)
   milestoneBonus: 500,
   depthMultStep: 0.1,

@@ -124,6 +124,17 @@ export class Score {
     if (points && (!this.best || points > this.best.points)) this.best = result;
     return result;
   }
+  /** Pays for a cast; false (and free) if PJ hasn't the Flow. */
+  spendFlow(levels: number) {
+    if (this.flow < levels) return false;
+    this.flow -= levels;
+    this.grounded = 0;
+    return true;
+  }
+  /** A cast joins the line like any other trick. */
+  cast() {
+    this.line.add("cast", "Cast", T.castPoints);
+  }
   /** A snag: the line and all Flow are gone. */
   snag() {
     this.line.clear();

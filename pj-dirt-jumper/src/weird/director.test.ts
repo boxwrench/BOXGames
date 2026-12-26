@@ -51,6 +51,8 @@ test("the badge names the strongest buff running", () => {
   const d = new Director(1);
   assert.equal(new Director(1).badge, undefined);
   for (let i = 0; i < 4; i++) d.update(1e9);
+  assert.equal(d.badge?.text, "BAITED ×2");
+  d.tick(OMENS.find((o) => o.kind === "giantHook")!.duration);
   assert.equal(d.badge?.text, "LAND TROUT ×1.5");
   d.update(1e9);
   assert.equal(d.badge?.text, "DIVINE BITE ×2");

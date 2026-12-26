@@ -1,5 +1,6 @@
 import type { Deck, Jump, Track } from "../track/track";
 import { T } from "../tuning";
+import { sling, slingArc } from "./sling";
 export interface Actions {
   pump: boolean;
   /** −1 = backflip direction (←), +1 = frontflip (→). */
@@ -17,6 +18,8 @@ export type SimEvent =
   | { type: "stalled" }
   | { type: "pump"; gain: number }
   | { type: "deck"; deck: Deck }
+  /** The Land Trout's tail threw PJ. */
+  | { type: "flick" }
   | { type: "wheelie"; dir: "back" | "front"; seconds: number; looped: boolean }
   | { type: "pop"; perfect: boolean }
   | { type: "takeoff"; speed: number }
@@ -59,6 +62,8 @@ export interface Rider {
   /** Lip of the current air, and whether this air has been popped (late pops allowed until latePop). */
   lipX: number;
   popped: boolean;
+  /** Thrown by a cast, the hook or the trout: the line holds PJ up, so no diving out of a throw that's already aimed. */
+  slung: boolean;
   /** Air gravity here, as a share of the usual (1 = normal; omens can change it). */
   gravity: number;
   /** Wheelie: 0 none, 1 back wheel, −1 nose; how far up the bike is (0…1 = looped out) and for how long. */
@@ -95,6 +100,7 @@ export const freshAir = () => ({
   stall: 0,
   pop: 0,
   popLip: NaN,
+  slung: false,
 });
 export const createRider = (): Rider => ({
   ...freshAir(),
@@ -129,8 +135,15 @@ export function step(r: Rider, a: Actions, track: Track, dt: number): SimEvent[]
   return [];
 }
 function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
-  const events: SimEvent[] = [],
-    jump = track.nextJump(r.x),
+  const events: SimEvent[] = [];
+  const { trout } = track;
+  if (trout && !r.deck && r.x >= trout.x0 && r.x < trout.x0 + 3) {
+    r.deck = trout;
+    events.push({ type: "deck", deck: trout });
+  }
+  // The trail's own jumps pass by underneath the trout.
+  const onTrout = r.deck?.kind === "trout",
+    jump = onTrout ? undefined : track.nextJump(r.x),
     toLip = jump ? jump.lipX - r.x : Infinity;
   // Releasing a loaded pump in the lip window pops (spec §5.3).
   const toLipTime = toLip / Math.max(r.v, 1);
@@ -167,9 +180,23 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     r.gained = 0;
     r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
   }
+  if (onTrout && r.v < T.troutSpeed) r.v = Math.min(T.troutSpeed, r.v + 40 * dt);
   r.v = clamp(r.v, 0, T.hardSpeed);
   const nx = r.x + r.v * cos * dt;
   r.distance += r.v * dt;
+  if (onTrout && r.deck && nx >= r.deck.x1) {
+    // The tail flicks PJ onto the next good landing.
+    const { x1, line } = r.deck,
+      y = line.heightAt(x1 - 1e-6),
+      arc = slingArc(track, x1, y, airGravity(r));
+    endWheelie(r, events);
+    if (arc) {
+      Object.assign(r, { ...freshAir(), x: x1, y, pitch: line.angleAt(x1 - 1e-6) } satisfies Partial<Rider>);
+      sling(r, arc);
+      events.push({ type: "flick" });
+      return events;
+    }
+  }
   if (jump && nx >= jump.lipX && r.v >= T.minLaunchSpeed) {
     endWheelie(r, events);
     const angle = track.angleAt(jump.lipX - 1e-6),
@@ -274,7 +301,7 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.pump = a.pump;
   r.airTime += dt;
   // A still, held thumb tucks PJ into a dive; letting go floats. Legs recover in the air.
-  const g = airGravity(r) * (a.pump && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
+  const g = airGravity(r) * (a.pump && !r.slung && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
   if (!a.pump) r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
   // The direction held as the button goes down picks the trick; changing direction later doesn't change it.
   const button = a.grab.findIndex(Boolean),
@@ -308,7 +335,8 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.distance += Math.hypot(r.vx, r.vy) * dt;
   if (rising && r.vy <= 0 && Number.isNaN(r.apexTime)) r.apexTime = r.airTime;
   // Decks only catch PJ from above.
-  const deck = track.nextJump(r.lipX)?.deck,
+  const overTrout = track.trout && r.x >= track.trout.x0 && r.x < track.trout.x1,
+    deck = overTrout ? track.trout : track.nextJump(r.lipX)?.deck,
     onDeck = deck && r.x >= deck.x0 && r.x < deck.x1 && r.y <= deck.line.heightAt(r.x) && wasY >= deck.line.heightAt(Math.max(wasX, deck.x0)) - 0.05,
     surface = onDeck ? deck.line : track,
     ground = surface.heightAt(r.x);
@@ -342,10 +370,13 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.grabTime.forEach((seconds, grab) => {
     if (seconds >= T.grabMin) tricks.push({ kind: "grab", grab, seconds, releasedAt: r.grabRelease[grab] });
   });
+  const v = clamp(boost(grade === "perfect" ? Math.hypot(r.vx + r.heldBack, r.vy) : Math.max(0, along), T.landSpeed[grade] + (tricks.length ? T.trickSpeed : 0), T.maxSpeed), 0, T.hardSpeed),
+    // A throw can arrive far faster than the next jump was built for, so it settles to about the trail's own pace.
+    pace = r.slung && !overTrout ? track.paceAt(r.x) : undefined;
   Object.assign(r, {
     // Landing any trick kicks a little extra speed in: stunts get you speed.
     // A perfect landing gives back everything the lip held back or the impact took.
-    v: clamp(boost(grade === "perfect" ? Math.hypot(r.vx + r.heldBack, r.vy) : Math.max(0, along), T.landSpeed[grade] + (tricks.length ? T.trickSpeed : 0), T.maxSpeed), 0, T.hardSpeed),
+    v: pace ? clamp(v, pace, pace * T.slingPace) : v,
     wobble: grade === "sketchy" ? T.wobbleSeconds : 0,
     pitch: angle,
     omega: 0,
@@ -354,6 +385,7 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     preload: 0,
     gained: 0,
     deck: onDeck ? deck : undefined,
+    slung: false,
     stall: 0,
     state: "riding",
   } satisfies Partial<Rider>);

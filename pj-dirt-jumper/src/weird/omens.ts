@@ -110,7 +110,29 @@ export class Omens {
     this.running = this.running.filter((r) => r.t < r.dur);
     return caught;
   }
+  /** Seconds an omen has left to run (0 when it isn't up). */
+  left(kind: OmenKind) {
+    const r = this.running.find((x) => x.kind === kind);
+    return r ? r.dur - r.t : 0;
+  }
+  /** Where the giant hook's bend is while it can be cast at. */
+  readonly bait = new THREE.Vector3();
+  get baited() {
+    const r = this.running.find((x) => x.kind === "giantHook");
+    return !!r && !this.reeling && !this.taken && r.t > 1.6 && r.dur - r.t > 1;
+  }
+  /** Set while the hook has PJ; once it lets go it leaves without him. */
+  reeling = false;
+  private taken = false;
+  reel(on: boolean) {
+    this.reeling = on;
+    this.taken = true;
+    const r = this.running.find((x) => x.kind === "giantHook");
+    // Long enough to haul PJ up, then one last yank.
+    if (r) r.t = on ? Math.min(r.t, r.dur - 6) : r.dur - 0.9;
+  }
   clear() {
+    this.reeling = false;
     for (const r of this.running) r.end();
     this.running = [];
   }
@@ -211,6 +233,8 @@ export class Omens {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
+  /** The trout is coming up under the trail, so the one in the hills dives. */
+  ridden = false;
   private landTrout(dur: number) {
     this.stage.sound.speak("Land trout sighted. Stay calm.", "omen");
     const fish = new THREE.Mesh(
@@ -227,7 +251,7 @@ export class Omens {
           k = r.t / dur,
           cam = this.stage.camera.position.x,
           // Swims left through the land, rising out of the hills and diving back in like a porpoising fish.
-          surface = Math.min(1, r.t / 2, (dur - r.t) / 2);
+          surface = Math.min(1, r.t / 2, (dur - r.t) / 2) - (this.ridden ? Math.min(1.6, Math.max(0, r.t - 1.2)) : 0);
         fish.position.set(cam + 110 - k * 280, pj.y - 26 + surface * 30 + Math.sin(r.t * 1.3) * 4, -125);
         fish.rotation.z = Math.cos(r.t * 1.3) * 0.08;
         // Churned-up earth where it ploughs through the hills.
@@ -319,13 +343,51 @@ export class Omens {
       this.root.add(b);
       bubbles.push(b);
     }
+    // Kelp sways up from the hillside, and little fish swim alongside.
+    const KELP = 34,
+      kelpGeo = new THREE.PlaneGeometry(0.75, 9, 1, 10).translate(0, 4.5, 0),
+      kelp = new THREE.InstancedMesh(kelpGeo, new THREE.MeshStandardMaterial({ color: "#2f8f5a", roughness: 0.6, side: THREE.DoubleSide }), KELP),
+      rest = (kelpGeo.attributes.position.array as Float32Array).slice(),
+      m = new THREE.Matrix4(),
+      minnows: THREE.Sprite[] = [];
+    kelp.frustumCulled = false;
+    this.root.add(kelp);
+    for (let i = 0; i < 12; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.fishTex[i % 4], transparent: true }));
+      s.scale.set(-(1.1 + (i % 3) * 0.5), 0.55 + (i % 3) * 0.25, 1);
+      this.root.add(s);
+      minnows.push(s);
+    }
     this.stage.sound.play("bubbles");
     return this.run(
       "lakeSky",
       dur,
-      (dt, pj) => {
+      (dt, pj, groundAt) => {
         const r = this.running.find((x) => x.kind === "lakeSky")!,
-          cam = this.stage.camera.position.x;
+          cam = this.stage.camera.position.x,
+          grown = Math.min(1, r.t / 1.5, (dur - r.t) / 1.5),
+          p = kelpGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < p.count; i++) {
+          const h = rest[i * 3 + 1],
+            taper = 1 - (h / 9) ** 2 * 0.85;
+          p.setXYZ(i, rest[i * 3] * taper + Math.sin(r.t * 1.5 + h * 0.6) * h * 0.13, h, Math.cos(r.t * 1.1 + h * 0.5) * 0.2);
+        }
+        p.needsUpdate = true;
+        for (let i = 0; i < KELP; i++) {
+          // Fixed spots on the hillside, reused ahead as PJ passes.
+          const gap = 3.4,
+            x = (Math.floor((pj.x - 30) / gap) + i) * gap,
+            n = Math.abs(Math.sin(Math.round(x / gap) * 12.9898) * 43758.5453) % 1,
+            s = (0.45 + n * 0.75) * Math.max(0.01, grown);
+          m.makeScale(s, s, s).setPosition(x + n * 2, groundAt(x) - 0.2, -2.6 - n * 3.5);
+          kelp.setMatrixAt(i, m);
+        }
+        kelp.instanceMatrix.needsUpdate = true;
+        minnows.forEach((s, i) => {
+          const a = r.t * (0.5 + (i % 4) * 0.12) + i * 2.1;
+          s.position.set(pj.x + 4 + Math.sin(a) * 9, pj.y + 2.6 + (i % 5) * 0.9 + Math.sin(a * 2.3) * 0.7, -1.5 - (i % 3));
+          s.material.opacity = grown;
+        });
         for (const s of school) {
           const d = s.userData as { y: number; speed: number; off: number };
           s.position.set(cam + 160 - ((r.t * d.speed + d.off) % 320), pj.y + d.y + Math.sin(r.t + d.off) * 2, -220);
@@ -342,13 +404,14 @@ export class Omens {
       () => {
         scene.background = oldBg;
         fog.color.copy(oldFog);
-        for (const s of [...school, ...bubbles]) discard(s);
+        for (const s of [...school, ...bubbles, ...minnows, kelp]) discard(s);
       },
     );
   }
   /** A giant hook and wriggling worm lower from the heavens ahead of PJ, then yank away. */
   private giantHook(dur: number) {
     this.stage.sound.speak("Do not take the bait.", "god");
+    this.taken = this.reeling = false;
     const steel = new THREE.MeshStandardMaterial({ color: "#c9d2dc", metalness: 0.85, roughness: 0.25 }),
       curve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 6, 0),
@@ -381,6 +444,9 @@ export class Omens {
           down = Math.min(1, r.t / 2.2),
           yank = r.t > dur - 0.9 ? (r.t - (dur - 0.9)) / 0.9 : 0;
         g.position.set(pj.x + 11 - down * 3, pj.y + 30 - down * 25 + yank * yank * 70, -1.5);
+        // Hooked: the bend sits under PJ's backpack.
+        if (this.reeling) g.position.set(pj.x + 1.7, pj.y + 3.1, -0.4);
+        this.bait.set(g.position.x - 1.8, g.position.y - 1.4, 0);
         g.rotation.z = Math.sin(r.t * 1.7) * 0.12;
         worm.rotation.y = Math.sin(r.t * 9) * 0.5;
         if (yank > 0 && yank < 0.05) this.stage.sound.play("reel");

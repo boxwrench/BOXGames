@@ -1,6 +1,7 @@
 import type { Track } from "../track/track";
-import type { Rider } from "./rider";
+import { freshAir, type Rider } from "./rider";
 import { dropRider } from "./slipstream";
+import { sling, type Arc } from "./sling";
 /** Where a carrier holds PJ this frame. */
 export interface CarryPose {
   x: number;
@@ -12,10 +13,12 @@ export interface CarryPose {
   /** PJ has let go and is falling back to earth. */
   dropping: boolean;
 }
-/** Anything that can take PJ for a ride: the Pikeminnow Rocket now, more omens later. */
+/** Anything that can take PJ for a ride: the Pikeminnow Rocket, the giant hook. */
 export interface Carrier {
   /** Where on the trail PJ comes down. */
   readonly landing: number;
+  /** Set by carriers that let go in mid-air: PJ flies this arc instead of being set down. */
+  readonly release?: { arc: Arc; gravity: number };
   /** Advances the ride; null once PJ has touched down. */
   update(dt: number, groundAt: (x: number) => number, angleAt: (x: number) => number): CarryPose | null;
   /** Ends the ride early (restart, crash). */
@@ -44,8 +47,8 @@ export class Carry {
     this.by = undefined;
     this.warp = 0;
   }
-  /** Moves PJ with the carrier. "warp" the moment hyperspace starts, "landed" when PJ is back on the trail. */
-  advance(r: Rider, track: Track, dt: number): "warp" | "landed" | undefined {
+  /** Moves PJ with the carrier. "warp" the moment hyperspace starts, "landed" when PJ is back on the trail, "released" in mid-air. */
+  advance(r: Rider, track: Track, dt: number): "warp" | "landed" | "released" | undefined {
     const by = this.by;
     if (!by) return undefined;
     const pose = by.update(
@@ -56,6 +59,11 @@ export class Carry {
     if (!pose) {
       this.by = undefined;
       this.warp = 0;
+      if (by.release) {
+        Object.assign(r, { ...freshAir(), gravity: by.release.gravity });
+        sling(r, by.release.arc);
+        return "released";
+      }
       dropRider(r, track, by.landing);
       return "landed";
     }

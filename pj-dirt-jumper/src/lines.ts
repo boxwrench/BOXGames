@@ -33,10 +33,20 @@ export type LineKey =
   | "snag"
   | "shove"
   | "highLine"
-  | "loopOut";
+  | "loopOut"
+  | "cast"
+  | "noFlow"
+  | "reeled"
+  | "trout"
+  | "flick";
 export const LINES: Record<LineKey, readonly string[]> = {
   snag: ["SNAGGED!", "TANGLED!", "STILL GOT THE ROD!", "LINE'S FRAYING!", "WALK IT OFF!", "PRACTICE CRASH!"],
   shove: ["Up you get, son. A Bluegill never quits.", "I'll push, you pedal. That's what fathers are for.", "Lost your wind, sport? Have some of mine.", "I'm behind you, son. Literally. Hold still."],
+  cast: ["CAST!", "HOOKED!", "SECOND AIR!", "TIGHT LINES!", "SLINGSHOT!", "CATCH OF THE SKY!", "ROD BENT, GRAVITY TOO!"],
+  noFlow: ["NOT ENOUGH FLOW!", "LINE'S TOO SHORT!", "BUILD SOME FLOW FIRST!", "EMPTY REEL!", "LAND IT CLEANER!", "NO FLOW, NO THROW!"],
+  reeled: ["YOU TOOK THE BAIT!", "REELED IN!", "PJ IS THE CATCH!", "GOING UP!", "KEEPER!"],
+  trout: ["RIDING THE LAND TROUT!", "ALL ABOARD THE TROUT!", "MIND THE FOREST!", "IT TICKLES HIM!"],
+  flick: ["TAIL FLICK!", "THE TROUT SENDS IT!", "SWATTED!", "FLUNG BY A FISH!"],
   loopOut: ["LOOPED OUT!", "TOO MUCH WHEELIE!", "THE BIKE HAD OTHER PLANS!", "GRAVITY SENDS ITS REGARDS!"],
   highLine: ["HIGH LINE!", "WALKING THE PLANK!", "PENTHOUSE DIRT!", "NO FISHING OFF THE DOCK!", "TOP SHELF TACKLE!"],
   pop: ["Popped!", "Up and out!", "Boost!", "Hop!", "Liftoff!", "Boing!", "Snap!"],

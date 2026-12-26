@@ -28,15 +28,18 @@ npm run build
 | …with back: Can-Can / Barspin / Toboggan | add ← | hold ↺ + button | stick left + button |
 | …with forward: Belly Flop / Propeller / Fish Slap | add → | hold ↻ + button | stick right + button |
 | Wheelie / nose wheelie (feather it, or PJ loops out) | ← / → while riding | ↺ / ↻ while riding | left stick |
+| Cast at something in reach (costs 2 Flow; the giant hook is free) | Shift (or C) | 🪝 button, when it appears | RB |
 | Restart | R / Enter | button | — |
 
 Land with the bike lined up with the slope; let go of grabs before touchdown. A perfect pop with speed can reach a **high line** (dock, log or boat). The first crash or stall is a **snag**: PJ loses Flow and rides on, but another before the frayed line mends (10–25 s) ends the run. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` adds grabs).
 
-**Trick Lines** is in progress: stages 1 (riding and snags) and 2 (nine grabs, wheelies, the line) are in; casting and playable omens come next. Design: [docs/specs](docs/specs/2026-12-24-trick-lines-design.md).
+**Casting:** bobbers, rubber ducks and fish hang over some jumps. Hook one in mid-air and it slings PJ into a second air that always lines up with a landing.
+
+**Trick Lines** is complete: riding and snags; nine grabs, wheelies and the line; casting and playable omens. Design: [docs/specs](docs/specs/2026-12-24-trick-lines-design.md).
 
 ## Deep water
 
-Going further pays. Milestones at 300, 600, 1,000, 1,500, 2,000, 2,600, 3,300, 4,000 m (then every 800 m) pay a growing bonus and raise the depth multiplier (up to ×2). Each summons an omen, stranger the deeper you go: Bobber Moon, a Proud Bluegill ("I'm proud of you, son." — then he keeps dropping by as Dad Bluegill with 1950s advice), It's Raining Bait (catch fish with your face), a Land Trout, the Bass God (lightning, ×2 score), The Sky Is a Lake, a giant hook fishing for you, The Tackle Box Opens (snag giant lures), Worm Rapture, and the Bass God's son. Big airs sometimes summon the **Pikeminnow Rocket**, which tows PJ through a hyperspace slipstream far down the trail. Dev: `game.launchRocket()`, `node scripts/rocket.mjs`. Reaching 1,000,000, and every personal best after that, ends the run with **Jeremy Wade** rolling onto the results screen with one of his book quotes (cycled, credited, spoken in a British voice where the device has one; `game.showWade()`, `node scripts/wade.mjs`). The narrator, Dad Bluegill and Wade each get a different device voice (`src/audio/voices.ts`). Dev: `game.summon("bassSon")`, `node scripts/omens.mjs`, `node scripts/art.mjs`.
+Going further pays. Milestones at 300, 600, 1,000, 1,500, 2,000, 2,600, 3,300, 4,000 m (then every 800 m) pay a growing bonus and raise the depth multiplier (up to ×2). Each summons an omen, stranger the deeper you go: Bobber Moon, a Proud Bluegill ("I'm proud of you, son." — then he keeps dropping by as Dad Bluegill with 1950s advice), a giant hook fishing for you (cast at it to be reeled into the sky), a Land Trout (ride its back; the tail flicks you off), the Bass God (lightning, ×2 score), The Sky Is a Lake (swim through slow, floaty air), It's Raining Bait (catch fish with your face), The Tackle Box Opens (snag giant lures), Worm Rapture, and the Bass God's son. Big airs sometimes summon the **Pikeminnow Rocket**, which tows PJ through a hyperspace slipstream far down the trail. `?omen=giantHook`, `landTrout` or `lakeSky` summons one soon after the start and every 25 s. Dev: `game.launchRocket()`, `node scripts/rocket.mjs`. Reaching 1,000,000, and every personal best after that, ends the run with **Jeremy Wade** rolling onto the results screen with one of his book quotes (cycled, credited, spoken in a British voice where the device has one; `game.showWade()`, `node scripts/wade.mjs`). The narrator, Dad Bluegill and Wade each get a different device voice (`src/audio/voices.ts`). Dev: `game.summon("bassSon")`, `node scripts/omens.mjs`, `node scripts/art.mjs`.
 
 ## Scoring
 

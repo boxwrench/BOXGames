@@ -138,6 +138,32 @@ for (const name of DEVICES) {
     if (!(await responds((id) => window.game.rider.grab === id, want))) fail(`flip button + fish didn't do ${label}`);
     await touch("touchEnd");
   }
+  // The cast: next to a target the button appears, clear of everything else; without Flow it does nothing, with it PJ is thrown.
+  const aim = (flow) => page.evaluate((flow) => {
+    const g = window.game;
+    g.reset();
+    g.gen.ensure(2500);
+    const j = g.gen.track.jumps.find((j) => j.target && j.landX - j.lipX > 14), t = j.target;
+    Object.assign(g.rider, { state: "air", x: t.x - 8, y: t.y - 3, vx: 3, vy: 5, airTime: 0.3, lipX: j.lipX, popped: true });
+    g.score.flow = flow;
+    g.cam.snap();
+  }, flow);
+  await aim(5);
+  if (!(await responds(() => document.querySelector(".cast.show")))) fail("no cast button beside a target");
+  const cast = await page.evaluate(() => Object.fromEntries([".cast", ".pad i", ".grabs", ".flips", ".flow", ".stats", ".topright"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { x: r.x, y: r.y, w: r.width, h: r.height }]; })));
+  for (const [s, r] of Object.entries(cast)) if (s !== ".cast" && overlap(cast[".cast"], r)) fail(`cast button overlaps ${s}`);
+  if (cast[".cast"].w < 64 || cast[".cast"].x < 0 || cast[".cast"].x + cast[".cast"].w > vp.width) fail(`cast button small or off screen ${JSON.stringify(cast[".cast"])}`);
+  await page.screenshot({ path: `smoke-out/mobile-${slug}-cast.png` });
+  const castAt = { x: cast[".cast"].x + cast[".cast"].w / 2, y: cast[".cast"].y + cast[".cast"].h / 2 };
+  for (const [flow, thrown] of [[1, false], [5, true]]) {
+    await aim(flow);
+    await responds(() => document.querySelector(".cast.show"));
+    await touch("touchStart", castAt.x, castAt.y);
+    await touch("touchEnd");
+    const slung = thrown ? await responds(() => window.game.rider.slung) : (await sleep(250), await page.evaluate(() => window.game.rider.slung));
+    if (slung !== thrown) fail(`casting with ${flow} Flow ${thrown ? "didn't throw" : "threw"} PJ`);
+    if (thrown && (await page.evaluate(() => window.game.score.flow)) !== 3) fail("a cast didn't cost 2 Flow");
+  }
   // Riding: the back button wheelies, the pump thumb never does.
   const roll = () => page.evaluate(() => { const g = window.game; g.reset(); Object.assign(g.rider, { x: 26, v: 9 }); });
   await roll();

@@ -28,6 +28,7 @@ export class Hud {
   readonly pad: HTMLElement;
   readonly flipButtons: HTMLElement[];
   readonly grabButtons: HTMLElement[];
+  readonly castButton: HTMLElement;
   onRestart = () => {};
   onMute = () => {};
   onStart = () => {};
@@ -41,6 +42,7 @@ export class Hud {
   constructor(parent: HTMLElement) {
     this.el.className = "hud";
     this.el.innerHTML = `
+      <div class="lake" data-lake></div>
       <div class="speedlines" data-speedlines></div>
       <div class="zoomlines" data-zoom></div>
       <div class="edge" data-edge></div>
@@ -62,6 +64,8 @@ export class Hud {
       <div class="pad" data-pad aria-label="Hold to pump, or to dive in the air"><i data-stroke><span>HOLD · PUMP<br>AIR · DIVE</span></i></div>
       <div class="flips">${FLIPS.map((f) => `<button data-flip aria-label="${f.name}"><span>${f.icon}</span><b>${f.air}</b><kbd>${f.key}</kbd></button>`).join("")}</div>
       <div class="grabs">${GRAB_NAMES.slice(0, 3).map((n, i) => `<button data-grab aria-label="${n}"><span>${GRAB_ICONS[i]}</span><b>${n}</b><kbd>${["↑", "↓", "↑↓"][i]}</kbd></button>`).join("")}</div>
+      <button class="cast" data-cast aria-label="Cast"><span>🪝</span><b>CAST!</b><small></small><kbd>SHIFT</kbd></button>
+      <div class="reticle" data-reticle><i></i></div>
       <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grab</span><span class="touch">Push down slopes · let go on the lip to <b>pop</b><br>In the air: ↺ ↻ flip · 🐟🎣🐠 grab</span></p>
       <p class="warn" data-warn>PUMP IT, PJ!</p>
       <div class="callout" data-callout><b></b><span></span><em></em></div>
@@ -74,7 +78,7 @@ export class Hud {
         <p class="t-best" data-t-best></p>
         <div class="t-controls">
           <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grabs · add <kbd>←</kbd> or <kbd>→</kbd> for six more</span><span class="kb">Tap <kbd>←</kbd> while riding to hold a wheelie · mix tricks for big lines</span>
-          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Fish to grab · hold ↺ or ↻ + fish = more tricks</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span>
+          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Fish to grab · hold ↺ or ↻ + fish = more tricks</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span><span class="touch">🪝 appears near things to hook: cast for a second air</span><span class="kb"><kbd>Shift</kbd> casts at things in reach for a second air (costs 2 Flow)</span>
         </div>
         <button class="install hidden" data-install>📲 Install on this device</button>
         <p class="install-hint hidden" data-install-hint>📲 To install: tap <b>Share</b>, then <b>Add to Home Screen</b></p>
@@ -100,6 +104,7 @@ export class Hud {
     this.pad = $(this.el, "[data-pad]");
     this.flipButtons = [...this.el.querySelectorAll<HTMLElement>("[data-flip]")];
     this.grabButtons = [...this.el.querySelectorAll<HTMLElement>("[data-grab]")];
+    this.castButton = $(this.el, "[data-cast]");
     $(this.el, "[data-again]").onclick = () => this.onRestart();
     $(this.el, "[data-mute]").onclick = () => this.onMute();
     $(this.el, "[data-start]").onclick = () => this.onStart();
@@ -138,6 +143,7 @@ export class Hud {
       key = `${all.length}|${shown.join()}|${Math.round(line.points)}|${line.multiplier}`;
     feed.style.setProperty("--k", r.state === "air" || r.wheelie ? "1" : (line.left / T.lineCarry).toFixed(3));
     feed.classList.toggle("quiet", performance.now() < this.quietUntil);
+    this.el.classList.toggle("omened", performance.now() < this.quietUntil);
     this.labelGrabs(r);
     this.labelFlips(r);
     if (key === this.feedText) return;
@@ -176,6 +182,12 @@ export class Hud {
     setTimeout(() => el.remove(), 1500);
   }
   callout(text: string, sub = "", tone: "trick" | "grade" | "pop" | "bad" | "huge" = "trick", points = "") {
+    // One big message at a time: an omen's title beats everyday shouts, and makes way for the huge ones.
+    if (performance.now() < this.quietUntil) {
+      if (tone !== "huge" && tone !== "bad") return;
+      this.quietUntil = 0;
+      $(this.el, "[data-omen]").classList.remove("go");
+    }
     const el = $(this.el, "[data-callout]");
     el.className = `callout show ${tone}`;
     el.querySelector("b")!.textContent = text;
@@ -214,6 +226,21 @@ export class Hud {
     el.style.top = `${cue.sy}px`;
     el.style.setProperty("--k", String(1 + Math.max(0, cue.t - cue.perfect) * 2.2));
     el.querySelector("b")!.textContent = inWindow ? "LET GO!" : cue.loaded ? "READY…" : "HOLD";
+  }
+  /** Tints the world while PJ is under the lake. */
+  lake(on: boolean) {
+    $(this.el, "[data-lake]").classList.toggle("on", on);
+  }
+  /** The cast button and a ring on what it would hook (null hides both); `free` when it costs no Flow, `ready` if PJ can pay. */
+  cast(at: { x: number; y: number; free: boolean; ready: boolean } | null) {
+    const ring = $(this.el, "[data-reticle]");
+    this.castButton.classList.toggle("show", !!at);
+    ring.classList.toggle("show", !!at);
+    if (!at) return;
+    for (const el of [this.castButton, ring]) el.classList.toggle("poor", !at.ready);
+    ring.style.left = `${at.x}px`;
+    ring.style.top = `${at.y}px`;
+    this.castButton.querySelector("small")!.textContent = at.free ? "FREE" : at.ready ? `${T.castFlow} FLOW` : `NEEDS ${T.castFlow} FLOW`;
   }
   private replay(el: HTMLElement, cls: string) {
     el.classList.remove(cls);
@@ -268,6 +295,7 @@ export class Hud {
   private tickerTimer = 0;
   /** PJ's passing thoughts: a small bubble near the bottom of the screen. */
   ticker(text: string) {
+    if (performance.now() < this.quietUntil) return;
     const el = $(this.el, "[data-ticker]");
     el.querySelector("span")!.textContent = text;
     this.replay(el, "show");
@@ -288,6 +316,7 @@ export class Hud {
   /** Big omen title card; the Bass God gets the holy treatment. */
   omen(title: string, line: string, holy: boolean) {
     this.quietUntil = performance.now() + 3600;
+    $(this.el, "[data-callout]").classList.remove("show", "go");
     $(this.el, "[data-hang]").classList.remove("show");
     const el = $(this.el, "[data-omen]");
     el.className = `omen${holy ? " holy" : ""}`;

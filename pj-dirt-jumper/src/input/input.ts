@@ -2,6 +2,7 @@ import { NO_ACTIONS, type Actions } from "../sim/rider";
 const PUMP_KEYS = ["Space", "KeyS"],
   BACK_KEYS = ["ArrowLeft", "KeyA"],
   FRONT_KEYS = ["ArrowRight", "KeyD"],
+  CAST_KEYS = ["ShiftLeft", "ShiftRight", "KeyC"],
   GAME_KEYS = [...PUMP_KEYS, ...BACK_KEYS, ...FRONT_KEYS, "ArrowUp", "ArrowDown"];
 /**
  * Keyboard: Space pumps/pops, ←/→ flip, ↑ Superman, ↓ Tailwhip, ↑+↓ together No-Hander (both hands off).
@@ -55,10 +56,17 @@ export class Input {
   private pump = new Hold();
   private flips = [new Hold(), new Hold()];
   private grabs = [new Hold(), new Hold(), new Hold()];
-  constructor(win: Window, pad: HTMLElement, flipButtons: HTMLElement[], grabButtons: HTMLElement[]) {
+  private cast = false;
+  private padCast = false;
+  constructor(win: Window, pad: HTMLElement, flipButtons: HTMLElement[], grabButtons: HTMLElement[], castButton: HTMLElement) {
+    castButton.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.cast = true;
+    });
     const wired: [HTMLElement, Hold][] = [[pad, this.pump], ...this.flips.map((h, i): [HTMLElement, Hold] => [flipButtons[i], h]), ...this.grabs.map((h, i): [HTMLElement, Hold] => [grabButtons[i], h])];
     win.addEventListener("keydown", (e) => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
+      if (CAST_KEYS.includes(e.code) && !e.repeat) this.cast = true;
       this.keys.add(e.code);
     });
     win.addEventListener("keyup", (e) => this.keys.delete(e.code));
@@ -82,6 +90,14 @@ export class Input {
       };
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) el.addEventListener(type, up);
     }
+  }
+  /** True once per press of the cast button, Shift, C or a gamepad's right bumper. */
+  takeCast() {
+    const rb = !!navigator.getGamepads?.().find((g) => g)?.buttons[5]?.pressed,
+      pressed = this.cast || (rb && !this.padCast);
+    this.padCast = rb;
+    this.cast = false;
+    return pressed;
   }
   /** Call on landing and when a wheelie ends: a flip button still held from before must be pressed again. */
   spendFlips() {

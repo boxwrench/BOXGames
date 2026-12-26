@@ -109,6 +109,12 @@ export class TrackView {
         this.chunks.set(i, g);
         this.root.add(g);
       }
+    this.flags();
+  }
+  /** Lip flags would poke through the Land Trout, so they're down while it's up. */
+  private flags() {
+    const { trout } = this.track;
+    for (const chunk of this.chunks.values()) for (const g of chunk.children) if (g.name === "lip") g.visible = !trout || g.position.x < trout.x0 || g.position.x > trout.x1;
   }
   private drop(i: number) {
     const g = this.chunks.get(i)!;
@@ -259,6 +265,7 @@ export class TrackView {
       y = this.track.heightAt(lipX),
       plank = new THREE.Mesh(unitBox, lipWood),
       edge = new THREE.Mesh(unitBox, lipEdge);
+    g.name = "lip";
     g.position.set(lipX, y, 0);
     plank.scale.set(1.8, 0.1, HALF * 2 - 0.2);
     plank.position.set(-0.9 * Math.cos(angle), -0.9 * Math.sin(angle) + 0.04, 0);
