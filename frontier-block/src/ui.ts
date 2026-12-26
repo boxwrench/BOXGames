@@ -23,17 +23,17 @@ export class UI {
     overlay.innerHTML = `
     <header><a class="brand" href="./" aria-label="Frontier Block home"><span class="brand-icon">F<span>B</span></span><span>FRONTIER<br>BLOCK<span class="brand-period">®</span></span></a><div class="header-center"><span class="live-dot"></span> SAN FRANCISCO <span class="slash">/</span> UNCONTROLLED EXPERIMENT</div><div class="header-actions"><button id="how" class="quiet">FIELD GUIDE <span>↗</span></button><button id="sound" class="icon" aria-label="Toggle sound"></button><button id="pause" class="icon hidden" aria-label="Pause game">Ⅱ</button></div></header>
     <div class="signal-strip"><span>DEPARTMENT OF ARTIFICIAL MAYHEM</span><span>37.7749° N &nbsp; 122.4194° W</span><span><i></i> CONTAINMENT: OPTIONAL</span></div>
-    <main id="landing"><section class="intro"><div class="eyebrow"><span class="edition-tag">SF—01</span> THE LAB HAS LEFT THE CHAT.</div><h1>Small city.<br> Big <em>models.</em></h1><p class="lede">Overfunded. Under-supervised.<br> Five frontier models. One breakable city.</p><div class="stats"><div><b>45</b><span>SECONDS</span></div><div><b>∞</b><span>BLOCKS</span></div><div><b>0</b><span>GUARDRAILS</span></div></div><button id="start" class="primary">LET’S WRECK IT <span>↗</span></button><p class="micro" id="lifetime">FREE TO PLAY / NO SIGN-UP / SOME REGRETS</p>
+    <main id="landing"><section class="intro"><div class="eyebrow"><span class="edition-tag">SF—01</span> THE LAB HAS LEFT THE CHAT.</div><h1>Small city.<br> Big <em>models.</em></h1><p class="lede">Overfunded. Under-supervised.<br> Five frontier models. One breakable city.</p><div class="stats"><div><b>5</b><span>DISTRICTS</span></div><div><b>1</b><span>ANGRY TOWER</span></div><div><b>0</b><span>GUARDRAILS</span></div></div><button id="start" class="primary">LET’S WRECK IT <span>↗</span></button><p class="micro" id="lifetime">FREE TO PLAY / NO SIGN-UP / SOME REGRETS</p>
     <div class="specimen"><div><span class="specimen-label">ACTIVE ESCAPEE</span><strong id="specimen-name"></strong><span id="specimen-kind"></span><p id="tagline" class="tagline"></p><p id="trait" class="trait"></p></div><img id="specimen-image" alt="Selected monster" /><span class="specimen-stamp">LAB<br>REJECT</span></div></section>
     <aside class="map-caption"><div class="map-heading"><span class="live-dot"></span> LIVE FROM THE FOG <span class="map-seed" id="seed"></span></div><strong>SAN FRANCISCO<span>THE WORLD’S MOST EXPENSIVE SANDBOX.</span></strong><div class="map-foot"><span>SOMA / DESTRUCTION ZONE 01</span><button id="reroll" class="text-button">RESHUFFLE ↻</button></div></aside>
     <div class="scene-note"><span>↖ GOLDEN GATE / THE BAY / THE CITY</span><b>PLEASE DO NOT FEED THE MODELS.</b></div>
     <section class="roster-dock"><div class="picker-heading"><span><b>01—05</b> AI LAB ESCAPEES</span><span>ALL 5 UNLOCKED <span class="roster-arrow">↙</span></span></div><fieldset id="picker"><legend class="sr-only">Choose your monster</legend>${roster.map((m, i) => `<label class="model" style="--model:${m.color};--tint:${m.tint}"><input type="radio" name="model" value="${m.id}" ${m.id === game.monster.model.id ? "checked" : ""}><span class="model-number">0${i + 1} /</span><img class="portrait" data-portrait="${m.id}" alt="" /><span class="model-text"><b>${m.name}</b><span>${m.kind}</span></span><span class="radio-dot"></span><span class="model-status">${m.id === "fable" ? "SUSPICIOUSLY POLITE" : m.id === "astra" ? "KNOWS TOO MUCH" : m.id === "gemini" ? "DOUBLE THE TROUBLE" : m.id === "grok" ? "UNFILTERED FORCE" : "CREATIVE DESTRUCTION"}</span></label>`).join("")}</fieldset></section>
     <footer class="steps"><span>01 / PICK A MODEL</span><span>02 / BREAK THE BLOCK</span><span>03 / SEND THE DAMAGE</span><small>NO REAL STARTUPS WERE HARMED. PROBABLY.</small></footer></main>
-    <section id="hud" class="hidden"><div class="score-panel"><span>DAMAGE SCORE</span><strong id="score">0</strong><small id="best"></small><small id="target"></small><ol id="missions" class="missions"></ol></div><div class="timer" id="timer"><div><b id="seconds">45</b><span>SECONDS LEFT</span></div><span id="extend" class="extend"></span></div><div class="block-panel"><span id="wave" class="wave-tag">BLOCK 1</span><b id="buildings">0 / 16</b><span>BUILDINGS DEMOLISHED</span><div class="combo-label"><span id="combo-label">MAKE SOME CHAOS</span><b id="multi">×1</b></div><div class="combo-track"><i id="combo-fill"></i></div></div></section><div id="callouts" aria-live="polite"></div><button id="rage" class="rage hidden" aria-label="Rampage"><i id="rage-fill"></i><b id="rage-label">RAGE</b><kbd>F</kbd></button><div id="vignette"></div>
-    <div id="controls" class="hidden"><div id="joystick" aria-label="Movement joystick"><span></span></div><div class="key-guide">W A S D <span>MOVE</span> · SPACE <span>SMASH</span> · E <span>GRAB / THROW</span> · R <span>STOMP</span> · F <span>RAMPAGE</span></div><div class="actions"><button id="grab"><span>E</span><b id="grab-label">GRAB</b></button><button id="stomp"><span>R</span><b id="stomp-label">STOMP</b></button><button id="smash"><span>SPACE</span><b>SMASH</b></button></div></div>
-    <div id="pause-overlay" class="modal hidden" role="dialog" aria-modal="true" aria-label="Paused"><div class="modal-card"><div class="eyebrow">EVEN MENACES NEED A MINUTE</div><h2>Taking a<br>breather?</h2><button id="resume" class="primary">BACK TO THE CHAOS ↗</button><button id="back" class="quiet">Back to the block</button></div></div>
+    <section id="hud" class="hidden"><div class="score-panel"><span>DAMAGE SCORE</span><strong id="score">0</strong><small id="best"></small><small id="target"></small><ol id="missions" class="missions"></ol></div><div class="timer" id="timer"><div><b id="seconds">45</b><span>SECONDS LEFT</span></div><span id="extend" class="extend"></span></div><div class="block-panel"><span id="wave" class="wave-tag">BLOCK 1</span><b id="buildings">0 / 16</b><span>BUILDINGS DEMOLISHED</span><div class="combo-label"><span id="combo-label">MAKE SOME CHAOS</span><b id="multi">×1</b></div><div class="combo-track"><i id="combo-fill"></i></div></div></section><div id="boss" class="boss hidden"><b>SUTRO TOWER</b><i><u id="boss-fill"></u></i></div><div id="callouts" aria-live="polite"></div><button id="rage" class="rage hidden" aria-label="Rampage"><i id="rage-fill"></i><b id="rage-label">RAGE</b><kbd>F</kbd></button><div id="vignette"></div>
+    <div id="controls" class="hidden"><div id="stickzone" aria-label="Movement: drag anywhere on this side"><div id="joystick"><span></span></div></div><div class="key-guide">W A S D <span>MOVE</span> · SPACE <span>SMASH</span> · E <span>GRAB / THROW</span> · R <span>STOMP</span> · F <span>RAMPAGE</span></div><div class="actions"><button id="grab"><span>E</span><b id="grab-label">GRAB</b></button><button id="stomp"><span>R</span><b id="stomp-label">STOMP</b></button><button id="smash"><span>SPACE</span><b>SMASH</b></button></div></div>
+    <div id="pause-overlay" class="modal hidden" role="dialog" aria-modal="true" aria-label="Paused"><div class="modal-card"><div class="eyebrow">EVEN MENACES NEED A MINUTE</div><h2>Taking a<br>breather?</h2><ol id="pause-missions" class="missions report-missions"></ol><button id="resume" class="primary">BACK TO THE CHAOS ↗</button><button id="back" class="quiet">Back to the block</button></div></div>
     <div id="results" class="modal hidden" role="dialog" aria-modal="true" aria-label="Damage report"><div class="modal-card report"><div class="eyebrow">SAN FRANCISCO / DAMAGE REPORT</div><div id="rank" class="rank"></div><h2 id="result-title"></h2><p id="result-subtitle"></p><div class="badges" id="badges"></div><div class="result-stats"><div><span>DAMAGE SCORE</span><b id="result-score"></b></div><div><span>BUILDINGS</span><b id="result-buildings"></b></div><div><span>BLOCK REACHED</span><b id="result-wave"></b></div><div><span>BEST COMBO</span><b id="result-combo"></b></div><div><span>DRONES SWATTED</span><b id="result-drones"></b></div><div><span>YOUR BEST</span><b id="result-best"></b></div></div><ol id="result-missions" class="missions report-missions"></ol><button id="again" class="primary">WRECK IT AGAIN ↗</button><div class="share-buttons"><button id="share">Challenge a friend ↗</button><button id="save">Save scorecard ↓</button></div><button id="new-result" class="quiet">New block ↻</button></div></div>
-    <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-label="How to play"><div class="modal-card"><button id="close-help" class="close" aria-label="Close instructions">×</button><div class="eyebrow">HOW TO PLAY</div><h2>A crash course.</h2><p>You start with 45 seconds. Knock things down to earn more.</p><dl><dt>WASD / ARROWS</dt><dd>Move through the city. On mobile, use the joystick.</dd><dt>SPACE / HOLD CITY</dt><dd>Smash what’s in front of you. Orange outlines mark your target.</dd><dt>E / GRAB</dt><dd>Pick up a nearby car. Press again to throw it.</dd><dt>R / STOMP</dt><dd>Hit everything nearby, drones included. Recharges in seconds.</dd><dt>F / RAGE BAR</dt><dd>When rage is full, go on a RAMPAGE: bigger, faster, double score, immune to drones.</dd><dt>P / ESC</dt><dd>Pause. Breathe. Reconsider nothing.</dd></dl><p class="micro">Every demolition adds time. Chain them within 3.5 seconds for a combo — hits keep it warm. Clear all 16 and a taller block rises. Golden towers pay triple; gas stations chain-explode. Knock drone shots back with a smash.</p></div></div><div id="toast" role="status"></div><div id="popups"></div>`;
+    <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-label="How to play"><div class="modal-card"><button id="close-help" class="close" aria-label="Close instructions">×</button><div class="eyebrow">HOW TO PLAY</div><h2>A crash course.</h2><p>You start with 45 seconds. Knock things down to earn more.</p><dl><dt>WASD / ARROWS</dt><dd>Move through the city. On a phone, drag anywhere on the left side.</dd><dt>SPACE / HOLD CITY</dt><dd>Smash what’s in front of you. Buildings fall away from you, and the arrow shows where. A gold arrow means it will hit the next one.</dd><dt>E / GRAB</dt><dd>Pick up a nearby car. Press again to throw it.</dd><dt>R / STOMP</dt><dd>Hit everything nearby, drones included. Recharges in seconds.</dd><dt>F / RAGE BAR</dt><dd>When rage is full, go on a RAMPAGE: bigger, faster, double score, and every smash fires your monster’s own power.</dd><dt>P / ESC</dt><dd>Pause. Breathe. Reconsider nothing.</dd></dl><p class="micro">Every demolition adds time. Chain them within 3.5 seconds for a combo — hits keep it warm. Clear all 16 and a taller block rises. Soften a row first, then topple the end one for a domino chain. Golden towers pay triple; gas stations explode. Sutro Tower turns up on every second block: step out of its red circle, and drop buildings on it. Knock drone shots back with a smash.</p></div></div><div id="toast" role="status"></div><div id="popups"></div>`;
     document.getElementById("app")!.append(overlay);
     // A three-column game launcher: character rail, city viewport, launch console.
     const landing=$("landing"), intro=document.querySelector(".intro")!;
@@ -47,6 +47,10 @@ export class UI {
     game.onToast = (s) => this.toast(s);
     game.onPopup = (n, p, tier) => this.popup(n, p, tier);
     game.onCallout = (text, kind, sub) => this.callout(text, kind, sub);
+    game.onBoss = (health, max) => {
+      $("boss").classList.toggle("hidden", !max);
+      $("boss-fill").style.width = (max ? (health / max) * 100 : 0) + "%";
+    };
     game.onExtend = (s) => this.extend(s);
     game.onMission = (m) => {
       this.callout("CONTRACT COMPLETE", "gold", `${m.text} · +750`);
@@ -89,36 +93,53 @@ export class UI {
       this.updateChoice();
     });
     this.updateChoice();
-    $("grab").onclick = () => game.grab();
-    $("stomp").onclick = () => game.stomp();
     $("smash").onpointerdown = (e) => {
       game.attackHeld = true;
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     };
     for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) $("smash").addEventListener(ev, () => (game.attackHeld = false));
-    const joy = $("joystick"),
-      knob = joy.firstElementChild as HTMLElement;
-    let pointer: number | null = null;
-    const move = (e: PointerEvent) => {
-      if (pointer !== e.pointerId) return;
-      const r = joy.getBoundingClientRect(),
-        x = (e.clientX - r.left - r.width / 2) / 36,
-        y = (e.clientY - r.top - r.height / 2) / 36;
-      game.stick.set(x, y).clampLength(0, 1);
-      knob.style.transform = `translate(${game.stick.x * 30}px,${game.stick.y * 30}px)`;
-    };
-    joy.onpointerdown = (e) => {
+    // The stick appears under whichever thumb lands on the left side of the screen.
+    const zone = $("stickzone"),
+      joy = $("joystick"),
+      knob = joy.firstElementChild as HTMLElement,
+      reach = 38;
+    let pointer: number | null = null,
+      home = { x: 0, y: 0 };
+    zone.onpointerdown = (e) => {
+      if (pointer !== null) return;
+      e.preventDefault();
       pointer = e.pointerId;
-      joy.setPointerCapture(pointer);
-      move(e);
+      zone.setPointerCapture(pointer);
+      const r = zone.getBoundingClientRect(),
+        half = joy.offsetWidth / 2;
+      home = { x: Math.min(Math.max(e.clientX, r.left + half), r.right - half), y: Math.min(Math.max(e.clientY, r.top + half), r.bottom - half) };
+      joy.style.left = home.x - r.left - half + "px";
+      joy.style.top = home.y - r.top - half + "px";
+      joy.style.bottom = "auto";
+      joy.classList.add("held");
     };
-    joy.onpointermove = move;
-    const release = () => {
+    zone.onpointermove = (e) => {
+      if (pointer !== e.pointerId) return;
+      game.stick.set((e.clientX - home.x) / reach, (e.clientY - home.y) / reach).clampLength(0, 1);
+      knob.style.transform = `translate(${game.stick.x * 32}px,${game.stick.y * 32}px)`;
+    };
+    const release = (e: PointerEvent) => {
+      if (pointer !== e.pointerId) return;
       pointer = null;
       game.stick.set(0, 0);
       knob.style.transform = "";
+      joy.removeAttribute("style");
+      joy.classList.remove("held");
     };
-    joy.onpointerup = joy.onpointercancel = release;
+    zone.onpointerup = zone.onpointercancel = release;
+    // Buttons act on touch-down: waiting for the finger to lift feels late.
+    for (const [id, act] of [["grab", () => game.grab()], ["stomp", () => game.stomp()]] as const) {
+      $(id).onpointerdown = (e) => {
+        e.preventDefault();
+        act();
+      };
+      $(id).onclick = (e) => e.detail === 0 && act(); // keyboard activation
+    }
     $("share").onclick = () => void this.share();
     $("save").onclick = () => this.scorecard();
     document.addEventListener("keydown", (e) => {
@@ -145,8 +166,8 @@ export class UI {
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setSize(240, 260);
     renderer.setPixelRatio(1);
-    renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMapping = T.NeutralToneMapping;
+    renderer.toneMappingExposure = 0.95;
     const scene = new T.Scene();
     scene.add(new T.HemisphereLight("#fff8ef", "#9cabb9", 2.4));
     const key = new T.DirectionalLight("#fff3df", 3.5);
@@ -219,7 +240,8 @@ export class UI {
     document.body.classList.toggle("low-time", r.state === "playing" && r.seconds <= 10);
     document.body.classList.toggle("rampaging", r.rampage > 0);
     document.body.classList.toggle("hurt", g.hurtTime > 0.3);
-    $("wave").textContent = `BLOCK ${r.wave}`;
+    $("wave").textContent = `${r.wave} · ${g.block.district.name}`;
+    $("combo-label").parentElement!.parentElement!.classList.toggle("idle", !r.combo);
     $("buildings").textContent = `${r.waveDestroyed} / 16`;
     $("best").textContent = `PERSONAL BEST  ${fmt(this.best)}`;
     $("target").textContent = this.beat ? `FRIEND’S TARGET  ${fmt(this.beat)}` : "";
@@ -258,7 +280,7 @@ export class UI {
           return `<li class="${done ? "done" : ""}"><i>${done ? "✓" : ""}</i><span>${m.text}</span><b>${done ? "+750" : m.goal > 1 ? `${fmt(Math.floor(v))}/${fmt(m.goal)}` : ""}</b></li>`;
         })
         .join("");
-    for (const id of progressOnly ? ["missions"] : ["missions", "result-missions"]) if ($(id).innerHTML !== html) $(id).innerHTML = html;
+    for (const id of progressOnly ? ["missions", "pause-missions"] : ["missions", "pause-missions", "result-missions"]) if ($(id).innerHTML !== html) $(id).innerHTML = html;
   }
   callout(text: string, kind: CalloutKind, sub?: string) {
     const box = $("callouts"),

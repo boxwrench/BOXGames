@@ -5,13 +5,22 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { makeCity, makeBlock, elevation, dispose, type Building, type Car, type Block } from "./city";
-import { Monster, roster, box, type Model } from "./monster";
+import { FLOOR, makeRubble } from "./buildings";
+import { Monster, roster, type Model } from "./monster";
+import { Atmosphere } from "./atmosphere";
+import { Boss, STAMP_RADIUS } from "./boss";
+import { People } from "./people";
+import { POWERS } from "./powers";
+import { Quality } from "./quality";
+import { crush, fallDir, LOT, neighbour, slideTo, type Dir } from "./topple";
 import * as R from "./rules";
 import { pickMissions, completeMissions, type Mission } from "./missions";
 import { Sound } from "./sound";
 import { FX } from "./fx";
 import { makeDrone, makeOrb, type Drone, type Orb } from "./drone";
-type Source = "smash" | "stomp" | "car" | "blast";
+type Source = "smash" | "stomp" | "car" | "blast" | "topple" | "boss";
+const UP = new T.Vector3(0, 1, 0),
+  FALL_SECONDS = 0.72;
 export type CalloutKind = "combo" | "rampage" | "wave" | "hurt" | "info" | "gold";
 const easeOutBack = (k: number) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
 const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -36,6 +45,8 @@ export class Game {
   attackDur = 0.42;
   attackT = -1;
   pendingHit = -1;
+  /** Where the current smash is stepping to (zero = staying put). */
+  lunge = new T.Vector2();
   stompCd = 0;
   hop = 0;
   held?: Car;
@@ -50,7 +61,6 @@ export class Game {
   look = new T.Vector3();
   ring: T.Mesh<T.RingGeometry, T.MeshBasicMaterial>;
   aura = new T.PointLight("#ffffff", 0, 16, 1.6);
-  sky: T.Mesh;
   hitstop = 0;
   fovKick = 0;
   hurtTime = 0;
@@ -68,21 +78,32 @@ export class Game {
   onCallout = (_text: string, _kind: CalloutKind, _sub?: string) => {};
   onExtend = (_seconds: number) => {};
   onMission = (_m: Mission) => {};
+  air: Atmosphere;
+  people = new People();
+  private evenFrame = false;
+  boss?: Boss;
+  /** Seconds until Sutro Tower turns up (−1 = not coming). */
+  bossIn = -1;
+  onBoss = (_health: number, _max: number) => {};
+  quality = new Quality(Math.min(devicePixelRatio, matchMedia("(pointer: coarse)").matches ? 1.5 : 1.75));
+  /** Points along the street to where the target would fall. */
+  arrow: T.Mesh<T.ShapeGeometry, T.MeshBasicMaterial>;
   constructor(
     public container: HTMLElement,
     public seed: number,
     model: Model = roster[1],
   ) {
     this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
+    this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
-    this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMapping = T.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     container.append(this.renderer.domElement);
     this.composer = new EffectComposer(this.renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new UnrealBloomPass(new T.Vector2(256, 256), 0.55, 0.4, 1.7));
+    this.composer.addPass(new UnrealBloomPass(new T.Vector2(256, 256), 0.5, 0.45, 1.35));
     this.composer.addPass(new OutputPass());
     const pmrem = new T.PMREMGenerator(this.renderer),
       room = new RoomEnvironment();
@@ -90,47 +111,15 @@ export class Game {
     this.scene.environmentIntensity = 0.3;
     room.dispose();
     pmrem.dispose();
-    // Golden-hour gradient sky; fog shares its horizon so the panorama melts into haze.
-    this.sky = new T.Mesh(
-      new T.SphereGeometry(500, 32, 16),
-      new T.ShaderMaterial({
-        side: T.BackSide,
-        depthWrite: false,
-        fog: false,
-        uniforms: {
-          top: { value: new T.Color("#5f9fd6") },
-          horizon: { value: new T.Color("#ffdcb0") },
-          bottom: { value: new T.Color("#79b6c9") },
-        },
-        vertexShader: "varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-        fragmentShader:
-          "uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; varying vec3 vDir; void main(){ float h = vDir.y; vec3 c = h > 0.0 ? mix(horizon, top, pow(smoothstep(0.0, 0.55, h), 0.7)) : mix(horizon, bottom, smoothstep(0.0, 0.08, -h)); gl_FragColor = vec4(c, 1.0); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
-      }),
-    );
-    this.sky.renderOrder = -1;
-    this.scene.add(this.sky);
-    this.scene.fog = new T.FogExp2("#f4d8b8", 0.0058);
-    this.scene.add(new T.HemisphereLight("#d4e8ff", "#d8b98a", 1.3));
-    const key = new T.DirectionalLight("#ffd29c", 3.5);
-    key.position.set(-24, 28, 12);
-    key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
-    Object.assign(key.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 0.1, far: 110 });
-    key.shadow.normalBias = 0.035;
-    key.shadow.bias = -0.0004;
-    this.scene.add(key);
-    const fill = new T.DirectionalLight("#9fc2ff", 0.75);
-    fill.position.set(20, 12, -18);
-    this.scene.add(fill);
-    const sea = new T.Mesh(new T.PlaneGeometry(1400, 1400), new T.MeshStandardMaterial({ color: "#5fa6c2", roughness: 0.35 }));
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.y = -2.3;
+    this.air = new Atmosphere(this.scene);
+    const shadow = matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+    this.air.key.shadow.mapSize.set(shadow, shadow);
     const floor = new T.Mesh(new T.PlaneGeometry(200, 200), new T.ShadowMaterial({ opacity: 0.18 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -1.27;
     floor.receiveShadow = true;
     this.block = makeBlock(seed, 1);
-    this.scene.add(sea, floor, this.world.root, this.block.root, this.fx.root);
+    this.scene.add(floor, this.world.root, this.people.mesh, this.block.root, this.fx.root);
     this.fx.reduced = this.reduced;
     this.monster = new Monster(model);
     this.scene.add(this.monster.root);
@@ -140,7 +129,10 @@ export class Game {
       new T.MeshBasicMaterial({ transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false, toneMapped: false }),
     );
     this.ring.rotation.x = -Math.PI / 2;
-    this.scene.add(this.ring);
+    const shape = new T.Shape([[-0.35, 0], [0.35, 0], [0.35, 3.4], [0.95, 3.4], [0, 4.8], [-0.95, 3.4], [-0.35, 3.4]].map(([x, y]) => new T.Vector2(x, y)));
+    this.arrow = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshBasicMaterial({ color: "#ffd23f", transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, toneMapped: false }));
+    this.arrow.rotation.order = "YXZ";
+    this.scene.add(this.ring, this.arrow);
     this.dress();
     this.missions = pickMissions(seed);
     this.resize();
@@ -229,6 +221,9 @@ export class Game {
     this.monster.root.position.set(0, 0, 0);
     this.monster.root.rotation.y = 0;
     this.monster.root.scale.setScalar(1);
+    this.dismissBoss();
+    this.air.set(this.block.district.mood);
+    this.people.scatter();
     this.round = R.createRound();
     this.attackCd = this.stompCd = this.hop = this.shake = this.hitstop = this.fovKick = this.hurtTime = this.rampBlend = 0;
     this.attackT = this.pendingHit = this.pendingWave = -1;
@@ -260,7 +255,7 @@ export class Game {
     this.round.state = "playing";
     this.sound.unlock();
     this.sound.music(true);
-    this.onCallout("WRECK IT!", "wave", "Every demolition buys time");
+    this.onCallout("WRECK IT!", "wave", "Buildings fall away from you. Aim them.");
     this.onUpdate();
   }
   pause() {
@@ -288,7 +283,13 @@ export class Game {
     const p = this.monster.root.position.clone().addScaledVector(this.forward(), this.scaleNow);
     return this.block.buildings.filter((b) => b.health > 0 && b.rise > 0.6 && this.distance(b, p.x, p.z) < this.monster.radius * this.scaleNow + 0.6);
   }
-  hit(b: Building, amount: number, source: Source) {
+  /** Hits from the monster knock buildings away from it. */
+  strike(b: Building, amount: number, source: Source = "smash") {
+    const p = this.monster.root.position;
+    return this.hit(b, amount, source, fallDir({ x: p.x, z: p.z }, b));
+  }
+  /** `dir` is the way it falls if this finishes it (none = it drops where it stands); `chain` counts dominoes. */
+  hit(b: Building, amount: number, source: Source, dir?: Dir, chain = 1) {
     if (b.health <= 0) return false;
     const r = this.round;
     b.health = Math.max(0, b.health - amount);
@@ -296,18 +297,26 @@ export class Game {
     R.addRage(r, 2.2 * this.stats.rage);
     b.shake = 0.3;
     b.flash = 1;
+    if (dir) this.jolt(b, dir);
     const at = new T.Vector3(b.x, b.baseY + b.height * (0.35 + Math.random() * 0.45), b.z);
     this.fx.burst(at, b.color, 6, 0.8);
     this.fx.puff(at, "#f3eadb", 2, 1.1, 1, 0.5, 0.8, 0.6);
     this.sound.play("hit", 1 + Math.min(r.combo, 10) * 0.04);
     if (b.health > 0) return false;
     const res = R.demolish(r, b.height, b.kind);
-    b.collapse = 0;
-    const a = Math.random() * Math.PI * 2;
-    b.tilt.set(Math.cos(a), Math.sin(a));
+    if (dir && b.kind !== "gas") this.topple(b, dir, chain);
+    else {
+      b.collapse = 0;
+      const a = Math.random() * Math.PI * 2;
+      b.tilt.set(Math.cos(a), Math.sin(a));
+    }
+    if (chain > 1) {
+      R.dominoScore(r, chain);
+      this.onCallout(chain > 2 ? `DOMINO ×${chain}` : "DOMINO!", "gold", chain > 3 ? "The whole street!" : "Keep them falling");
+    }
     const base = new T.Vector3(b.x, b.baseY + 0.4, b.z),
       mid = new T.Vector3(b.x, b.baseY + b.height * 0.5, b.z);
-    this.fx.burst(mid, b.color, 30, 1.2, 1.4);
+    this.fx.burst(mid, b.color, 22, 1.2, 1.4);
     this.fx.burst(mid, "#fff4dc", 10, 1, 1);
     this.fx.puff(base, "#eadcc4", 14, 2.4, 2.8, 1, 1.8, 0.85);
     this.fx.flash(mid, b.kind === "golden" ? "#ffd35c" : "#ffe2b0", 2.2 + b.height * 0.22, 0.3, 1.3);
@@ -315,6 +324,8 @@ export class Game {
     this.kick(b.x, b.z, 0.32);
     this.hitstop = Math.max(this.hitstop, 0.06);
     this.fovKick = Math.max(this.fovKick, 2.2);
+    this.people.bounce(b.x, b.z, 6, 6);
+    this.buzz(14);
     this.sound.play("crash");
     this.sound.play("combo", r.combo);
     R.addRage(r, 12 * this.stats.rage);
@@ -334,10 +345,161 @@ export class Game {
     if (res.cleared) this.clearBlock();
     return true;
   }
+  buzz(ms: number) {
+    if (!this.reduced && !this.sound.muted) navigator.vibrate?.(ms);
+  }
+  /** Each hit shoves the storeys out of line, like a stack of blocks about to go. */
+  jolt(b: Building, d: Dir) {
+    b.tower.storeys.forEach((s, i) => {
+      if (!i) return;
+      const k = (i / b.floors) * 0.2 * (0.5 + Math.random());
+      s.position.x = T.MathUtils.clamp(s.position.x + d.x * k, -0.55, 0.55);
+      s.position.z = T.MathUtils.clamp(s.position.z + d.z * k, -0.55, 0.55);
+      s.rotation.y += (Math.random() - 0.5) * 0.16;
+    });
+  }
+  /** How far b would skid to reach its neighbour that way, or NaN if there's nothing standing in reach. */
+  reach(b: Building, d: Dir) {
+    const n = neighbour(b.index, d),
+      other = n >= 0 ? this.block.buildings[n] : undefined;
+    if (!other || other.health <= 0 || other.rise < 1) return NaN;
+    return slideTo(b.height, (d.x ? b.w : b.d) / 2, (d.x ? other.w : other.d) / 2);
+  }
+  topple(b: Building, dir: Dir, chain: number) {
+    const slide = this.reach(b, dir);
+    b.topple = { dir, slide: Number.isNaN(slide) ? 1.2 : slide, t: 0, target: Number.isNaN(slide) ? -1 : neighbour(b.index, dir), chain };
+    b.flash = b.highlight = 0;
+    this.tint(b);
+    this.sound.play("creak");
+  }
+  /** Tips over its front edge, skids, and breaks up on whatever it lands on. */
+  fall(b: Building, dt: number) {
+    const f = b.topple!,
+      { dir } = f;
+    f.t += dt / FALL_SECONDS;
+    const k = Math.min(1, f.t),
+      half = (dir.x ? b.w : b.d) / 2,
+      // Stops part-way when there's a neighbour to lean on.
+      angle = (f.target >= 0 ? 1.12 : Math.PI / 2) * Math.pow(k, 2.1),
+      out = half + f.slide * k,
+      x = b.x + dir.x * out,
+      z = b.z + dir.z * out,
+      q = new T.Quaternion().setFromAxisAngle(new T.Vector3(dir.z, 0, -dir.x), angle),
+      back = new T.Vector3(-dir.x * half, 0, -dir.z * half).applyQuaternion(q);
+    b.mesh.quaternion.copy(q);
+    b.mesh.position.set(x + back.x, elevation(x) + 0.08 + back.y, z + back.z);
+    if (Math.random() < dt * 40) this.fx.puff(new T.Vector3(x, elevation(x) + 0.3, z), "#eadcc4", 1, 1.7, 1.6, 0.6, 1.2, 0.8);
+    if (k < 1) return;
+    b.collapse = 2;
+    b.mesh.visible = false;
+    this.rubble(b);
+    const lean = Math.sin(angle);
+    for (let i = 0; i < b.floors; i++) {
+      const along = (i + 0.5) * FLOOR,
+        at = new T.Vector3(x + dir.x * along * lean, elevation(x) + 0.5 + along * Math.cos(angle), z + dir.z * along * lean);
+      this.fx.burst(at, b.color, 8, 0.9, 1.3);
+      this.fx.puff(at.setY(elevation(at.x) + 0.3), "#eadcc4", 3, 2.2, 2, 0.8, 1.6, 0.8);
+    }
+    const tip = b.height * lean,
+      ex = x + dir.x * tip,
+      ez = z + dir.z * tip;
+    this.fx.ring(ex, ez, 3.5, "#fff0c8", 0.4);
+    this.people.bounce(ex, ez, 7, 7);
+    this.kick(ex, ez, 0.4);
+    this.buzz(20);
+    this.sound.play("stomp");
+    // Everything in the way gets it: parked cars, the next building, and best of all, Sutro Tower.
+    const inPath = (px: number, pz: number, wide: number) => {
+      const a = (px - x) * dir.x + (pz - z) * dir.z,
+        s = Math.abs((px - x) * dir.z) + Math.abs((pz - z) * dir.x);
+      return a > -0.5 && a < tip + 1 && s < wide;
+    };
+    for (const c of this.block.cars) if ((c.status === "parked" || c.status === "driving") && inPath(c.mesh.position.x, c.mesh.position.z, b.w / 2 + 0.6)) this.explode(c);
+    if (this.boss?.alive && inPath(this.boss.at.x, this.boss.at.z, b.w / 2 + 2)) this.hitBoss(crush(b.floors) + 3, "TIMBER!");
+    if (f.target >= 0) this.hit(this.block.buildings[f.target], crush(b.floors), "topple", dir, f.chain + 1);
+  }
+  // ——— Sutro Tower ———
+  summonBoss() {
+    const p = this.monster.root.position,
+      away = p.x > 0 ? -1 : 1;
+    this.boss = new Boss(R.bossHealth(this.round.wave) || 20, away * 15.6, T.MathUtils.clamp(-p.z, -15.6, 15.6));
+    this.scene.add(this.boss.root, ...this.boss.marks);
+    this.sound.play("roar");
+    this.onCallout("SUTRO TOWER WALKS", "rampage", "Drop buildings on it");
+    this.onBoss(this.boss.health, this.boss.maxHealth);
+  }
+  dismissBoss() {
+    this.bossIn = -1;
+    if (!this.boss) return;
+    for (const o of [this.boss.root, ...this.boss.marks]) {
+      this.scene.remove(o);
+      dispose(o);
+    }
+    this.boss = undefined;
+    this.onBoss(0, 0);
+  }
+  hitBoss(amount: number, shout = "") {
+    const b = this.boss;
+    if (!b?.alive || b.phase === "arrive") return;
+    const down = b.hurt(amount),
+      at = b.at.clone().setY(b.at.y + 4);
+    R.damageScore(this.round);
+    R.addRage(this.round, 4 * this.stats.rage);
+    this.fx.burst(at, "#ff4f2e", 10, 1);
+    this.fx.flash(at, "#ffe2b0", 2, 0.2, 2);
+    this.sound.play("hit", 0.6);
+    this.kick(b.at.x, b.at.z, 0.25);
+    this.hitstop = Math.max(this.hitstop, 0.05);
+    this.onBoss(b.health, b.maxHealth);
+    if (shout && !down) this.onCallout(shout, "gold", "Right on the antenna");
+    if (!down) return;
+    const n = R.bossScore(this.round);
+    this.hitstop = 0.18;
+    this.fovKick = 5;
+    this.sound.play("creak");
+    this.sound.play("wave");
+    this.onPopup(n, at, R.multiplier(this.round));
+    this.onExtend(R.BOSS_SECONDS);
+    this.onCallout("SUTRO IS DOWN", "gold", `+${n.toLocaleString("en-US")} · +${R.BOSS_SECONDS}s · No signal`);
+  }
+  updateBoss(dt: number) {
+    if (this.bossIn > 0) {
+      this.bossIn -= dt;
+      if (this.bossIn <= 0) this.summonBoss();
+    }
+    const b = this.boss;
+    if (!b) return;
+    const p = this.monster.root.position,
+      event = b.update(dt, p);
+    if (event === "aim") this.sound.play("tick");
+    else if (event === "gone") {
+      this.fx.puff(b.at, "#eadcc4", 16, 3, 5, 1, 2, 0.8);
+      this.fx.burst(b.at.clone().setY(b.at.y + 1), "#ff4f2e", 40, 1.6, 1.6);
+      this.fx.burst(b.at.clone().setY(b.at.y + 1), "#fff6ea", 30, 1.6, 1.6);
+      this.people.bounce(b.at.x, b.at.z, 14, 9);
+      this.kick(b.at.x, b.at.z, 0.8);
+      this.buzz(60);
+      this.sound.play("boom");
+      this.dismissBoss();
+    } else if (event === "stamp" || event === "land") {
+      const at = event === "stamp" ? b.aim : b.at;
+      this.fx.ring(at.x, at.z, STAMP_RADIUS + 1, "#ff6a3d", 0.5);
+      this.fx.puff(at, "#e9dcc4", 12, 2.2, 3, 0.5, 1.3, 0.8);
+      this.people.bounce(at.x, at.z, 8, 7);
+      this.kick(at.x, at.z, 0.5);
+      this.sound.play("stomp");
+      if (event === "stamp") {
+        // It isn't careful. Lure it next to something you want gone.
+        for (const x of this.block.buildings) if (x.health > 0 && this.distance(x, at.x, at.z) < STAMP_RADIUS - 0.8) this.hit(x, 2, "boss", fallDir({ x: b.at.x, z: b.at.z }, x));
+        if (Math.hypot(p.x - at.x, p.z - at.z) < STAMP_RADIUS && this.hop <= 0) this.zap(p.clone().setY(p.y + 3), 3, "STAMPED ON");
+      }
+    }
+  }
   clearBlock() {
-    const bonus = R.clearWave(this.round);
-    this.onCallout("BLOCK CLEARED", "wave", `+${bonus.toLocaleString("en-US")} · +${R.WAVE_SECONDS}s`);
-    this.onExtend(R.WAVE_SECONDS);
+    const seconds = R.clearSeconds(this.round.wave),
+      bonus = R.clearWave(this.round);
+    this.onCallout("BLOCK CLEARED", "wave", `+${bonus.toLocaleString("en-US")} · +${seconds}s`);
+    this.onExtend(seconds);
     this.pendingWave = 1.8;
     this.hitstop = 0.14;
     this.sound.play("wave");
@@ -352,16 +514,33 @@ export class Game {
       b.mesh.visible = false;
     });
     this.scene.add(this.block.root);
-    this.onCallout(`BLOCK ${this.round.wave}`, "wave", "They rebuilt it. Taller.");
+    this.air.set(this.block.district.mood);
+    this.people.scatter();
+    if (!this.boss && R.bossHealth(this.round.wave)) this.bossIn = 9;
+    this.onCallout(this.block.district.name, "wave", this.block.district.line);
     this.sound.play("rise");
     this.kick(0, 0, 0.3);
   }
   smash() {
     if (this.attackCd > 0 || this.pendingHit >= 0 || this.round.state !== "playing") return;
     this.attackDur = this.attackCd = this.round.rampage > 0 ? 0.28 : 0.42;
+    this.face();
     this.attackT = 0;
     this.pendingHit = this.attackDur * 0.34;
     this.sound.play("swing");
+  }
+  /** With nothing in front of the fists, turn to the nearest thing worth hitting and step toward it. */
+  face() {
+    this.lunge.set(0, 0);
+    if (this.targets().length) return;
+    const p = this.monster.root.position,
+      // Rampage powers reach much further than fists, so never waste one on an empty street.
+      reach = this.monster.radius * this.scaleNow + (this.round.rampage > 0 ? 9 : 4.2),
+      near = this.block.buildings.filter((b) => b.health > 0 && b.rise > 0.6 && this.distance(b, p.x, p.z) < reach).sort((a, b) => this.distance(a, p.x, p.z) - this.distance(b, p.x, p.z))[0],
+      at = this.boss?.alive && Math.hypot(this.boss.at.x - p.x, this.boss.at.z - p.z) < 5 ? this.boss.at : near;
+    if (!at) return;
+    this.monster.root.rotation.y = Math.atan2(at.x - p.x, at.z - p.z);
+    this.lunge.set(at.x - p.x, at.z - p.z);
   }
   /** The slam lands a beat after the button, in sync with the fists coming down. */
   land() {
@@ -371,8 +550,18 @@ export class Game {
       impact = p.clone().addScaledVector(this.forward(), 1.7 * s),
       hits = this.targets(),
       damage = this.stats.damage * (r.rampage > 0 ? 2 : 1);
-    hits.forEach((b) => this.hit(b, damage, "smash"));
+    hits.forEach((b) => this.strike(b, damage));
     let swatted = false;
+    if (this.boss?.alive && Math.hypot(this.boss.at.x - impact.x, this.boss.at.z - impact.z) < 2.6 * s + 1) {
+      this.hitBoss(damage);
+      swatted = true;
+    }
+    if (r.rampage > 0) {
+      this.sound.play("beam");
+      POWERS[this.monster.model.id].fire(this);
+      if (this.boss?.alive && Math.hypot(this.boss.at.x - p.x, this.boss.at.z - p.z) < 13) this.hitBoss(1);
+    }
+    this.people.bounce(impact.x, impact.z, 3.4 * s, 6);
     for (const d of this.drones)
       if (d.dying < 0 && Math.hypot(d.mesh.position.x - impact.x, d.mesh.position.z - impact.z) < 2.4 * s + 0.6) {
         this.killDrone(d);
@@ -405,7 +594,10 @@ export class Game {
     this.hitstop = Math.max(this.hitstop, 0.08);
     this.fovKick = Math.max(this.fovKick, 3);
     const before = r.destroyed;
-    this.block.buildings.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) <= radius).forEach((b) => this.hit(b, 3, "stomp"));
+    this.block.buildings.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) <= radius).forEach((b) => this.strike(b, 3, "stomp"));
+    if (this.boss?.alive && Math.hypot(this.boss.at.x - p.x, this.boss.at.z - p.z) <= radius) this.hitBoss(3);
+    this.people.bounce(p.x, p.z, radius + 2, 9);
+    this.buzz(30);
     r.bestStomp = Math.max(r.bestStomp, r.destroyed - before);
     for (const d of this.drones) if (d.dying < 0 && Math.hypot(d.mesh.position.x - p.x, d.mesh.position.z - p.z) <= radius) this.killDrone(d);
     for (const o of this.orbs) if (!o.reflected && Math.hypot(o.mesh.position.x - p.x, o.mesh.position.z - p.z) <= radius) o.life = 99;
@@ -425,7 +617,7 @@ export class Game {
     this.fx.flash(p.clone().setY(p.y + 3), this.glow, 3.5, 0.35, 2.5);
     this.kick(p.x - 1, p.z, 0.5);
     this.sound.play("rampage");
-    this.onCallout("RAMPAGE!", "rampage", "×2 score · faster · shots bounce off");
+    this.onCallout("RAMPAGE!", "rampage", `${POWERS[this.monster.model.id].name} on every smash · ×2 score`);
   }
   grab() {
     if (this.round.state !== "playing") return;
@@ -443,6 +635,7 @@ export class Game {
       const candidates: { s: number; at: T.Vector3 }[] = [
         ...this.block.buildings.filter((b) => b.health > 0).map((b) => ({ s: score(b.x, b.z), at: new T.Vector3(b.x, b.baseY + b.height * 0.5, b.z) })),
         ...this.drones.filter((d) => d.dying < 0).map((d) => ({ s: score(d.mesh.position.x, d.mesh.position.z) - 3, at: d.mesh.position.clone() })),
+        ...(this.boss?.alive ? [{ s: score(this.boss.at.x, this.boss.at.z) - 4, at: this.boss.at.clone().setY(this.boss.at.y + 5) }] : []),
       ].sort((a, b) => a.s - b.s);
       const dest = candidates[0]?.at ?? p.clone().addScaledVector(f, 12);
       car.velocity.copy(dest).sub(car.mesh.position).divideScalar(0.8);
@@ -477,7 +670,8 @@ export class Game {
     this.hitstop = Math.max(this.hitstop, 0.07);
     this.sound.play("boom");
     for (const d of this.drones) if (d.dying < 0 && d.mesh.position.distanceTo(at) <= radius + 2) this.killDrone(d);
-    this.block.buildings.filter((b) => b.health > 0 && Math.hypot(b.x - at.x, b.z - at.z) <= radius).forEach((b) => this.hit(b, damage, source));
+    this.block.buildings.filter((b) => b.health > 0 && Math.hypot(b.x - at.x, b.z - at.z) <= radius).forEach((b) => this.hit(b, damage, source, source === "car" ? fallDir({ x: at.x, z: at.z }, b) : undefined));
+    this.people.bounce(at.x, at.z, radius + 2, 10);
   }
   explode(car: Car) {
     car.status = "gone";
@@ -516,7 +710,7 @@ export class Game {
     this.fx.burst(at, "#f2b632", 8, 0.7);
     this.sound.play("pop");
     this.onPopup(n, at.setY(at.y + 1), R.multiplier(r));
-    this.onExtend(1.5);
+    this.onExtend(R.droneSeconds(r.wave));
     if (reflected) this.onCallout("RETURN TO SENDER", "info");
   }
   reflect(o: Orb) {
@@ -531,8 +725,8 @@ export class Game {
     this.fx.flash(o.mesh.position, "#ffffff", 1.2, 0.15, 3);
     this.sound.play("pickup");
   }
-  zap(at: T.Vector3) {
-    if (!R.hurt(this.round)) {
+  zap(at: T.Vector3, seconds = R.HURT_SECONDS, shout = "ZAPPED") {
+    if (!R.hurt(this.round, seconds)) {
       this.fx.flash(at, this.glow, 1.4, 0.2);
       return;
     }
@@ -542,8 +736,9 @@ export class Game {
     this.fx.flash(at, "#ff3b2f", 2.6, 0.3, 2.6);
     this.fx.burst(at, "#ff6a3d", 10, 0.6);
     this.sound.play("zap");
-    this.onExtend(-R.HURT_SECONDS);
-    this.onCallout("ZAPPED", "hurt", `−${R.HURT_SECONDS}s · combo lost`);
+    this.onExtend(-seconds);
+    this.buzz(45);
+    this.onCallout(shout, "hurt", `−${seconds}s · combo lost`);
   }
   updateDrones(dt: number) {
     const r = this.round,
@@ -666,8 +861,11 @@ export class Game {
         if (Math.random() < dt * 30) this.fx.puff(m, "#f3eadb", 1, 0.6, 0.1, 0, 0.5, 0.5);
         const drone = this.drones.find((d) => d.dying < 0 && d.mesh.position.distanceTo(m) < 1.8);
         if (drone) this.killDrone(drone);
+        const tower = !!this.boss?.alive && Math.hypot(this.boss.at.x - m.x, this.boss.at.z - m.z) < 2.2 && m.y < 15;
+        if (tower) this.hitBoss(4, "DIRECT HIT");
         if (
           drone ||
+          tower ||
           m.y <= elevation(m.x) + 0.35 ||
           car.life > 3 ||
           this.block.buildings.some((b) => b.health > 0 && this.distance(b, m.x, m.z) < 0.55 && m.y < b.baseY + b.height + 0.4)
@@ -677,27 +875,20 @@ export class Game {
     }
   }
   tint(b: Building) {
-    const f = b.flash * 0.9,
+    const f = b.flash * 0.38,
       h = b.highlight * 0.28,
       c = this.highlightColor;
-    for (const m of b.mats) m.emissive.setRGB(f + h * c.r, f + h * c.g, f + h * c.b);
+    b.tower.material.userData.damage.value = b.health > 0 ? 1 - b.health / b.maxHealth : 1;
+    b.tower.material.emissive.setRGB(f + h * c.r, f + h * c.g, f + h * c.b);
   }
   rubble(b: Building) {
-    const g = this.block.root,
-      rnd = Math.random;
-    box(g, [b.w * 0.95, 0.28, b.d * 0.95], [b.x, b.baseY + 0.1, b.z], "#aa9f8d");
-    for (let i = 0; i < 7; i++) {
-      const m = box(
-        g,
-        [0.45 + rnd() * 0.9, 0.3 + rnd() * 0.55, 0.45 + rnd() * 0.9],
-        [b.x + (rnd() - 0.5) * b.w * 0.8, b.baseY + 0.3 + rnd() * 0.2, b.z + (rnd() - 0.5) * b.d * 0.8],
-        i % 3 ? b.color : "#c9bda7",
-      );
-      m.rotation.set(rnd(), rnd() * 3, rnd());
-    }
+    const heap = makeRubble(b.w, b.d, b.color, this.block.rubble);
+    heap.position.set(b.x, b.baseY, b.z);
+    this.block.root.add(heap);
   }
   updateBuildings(dt: number) {
     const target = this.round.state === "playing" ? this.targets()[0] : undefined;
+    this.point(target);
     for (const b of this.block.buildings) {
       if (b.collapse >= 2) continue;
       if (b.rise < 1) {
@@ -709,6 +900,10 @@ export class Game {
         const base = new T.Vector3(b.x, b.baseY + 0.2, b.z);
         if (was <= 0) this.fx.puff(base, "#eadcc4", 8, 2, 2.4, 0.6, 1.2, 0.8);
         if (b.rise < 0.7 && Math.random() < dt * 6) this.fx.puff(base, "#eadcc4", 1, 1.6, 2, 0.5, 1, 0.6);
+      }
+      if (b.topple) {
+        this.fall(b, dt);
+        continue;
       }
       if (b.collapse >= 0) {
         b.collapse += dt;
@@ -742,20 +937,34 @@ export class Game {
       b.shake = Math.max(0, b.shake - dt);
       const dmg = 1 - b.health / b.maxHealth,
         wobble = this.reduced || !b.shake ? 0 : Math.sin(b.shake * 80) * 0.05;
-      b.mesh.rotation.z = wobble + b.lean.x * dmg * 0.08;
-      b.mesh.rotation.x = b.lean.y * dmg * 0.08;
-      b.mesh.scale.y = 1 - dmg * 0.1;
+      b.mesh.rotation.z = wobble;
       b.mesh.position.x = b.x;
       b.flash = Math.max(0, b.flash - dt * 7);
       const goal = b === target ? 0.55 + 0.45 * Math.sin(this.time * 9) : 0;
       b.highlight += (goal - b.highlight) * Math.min(1, dt * 14);
       this.tint(b);
-      if (b.windows) b.windows.emissiveIntensity = 0.22 * (1 - dmg) + b.flash * 0.6;
       if (dmg > 0.3 && !this.reduced && Math.random() < dt * 5 * dmg)
         this.fx.puff(new T.Vector3(b.x, b.mesh.position.y + b.height * b.mesh.scale.y, b.z), "#7d7672", 1, 1, 0.3, 1.3, 1.8, 0.45);
       if (b.kind === "golden" && Math.random() < dt * 6)
         this.fx.puff(new T.Vector3(b.x + (Math.random() - 0.5) * b.w, b.baseY + Math.random() * b.height, b.z + (Math.random() - 0.5) * b.d), "#ffe07a", 1, 0.35, 0.2, 0.6, 0.8, 0.9);
     }
+  }
+  /** Shows which way the target will go: gold if it reaches a neighbour, faint if it only blocks the street. */
+  point(b?: Building) {
+    const m = this.arrow.material;
+    let goal = 0;
+    if (b && b.kind !== "gas") {
+      const p = this.monster.root.position,
+        d = fallDir({ x: p.x, z: p.z }, b),
+        hits = !Number.isNaN(this.reach(b, d)),
+        half = (d.x ? b.w : b.d) / 2 + 0.5;
+      this.arrow.position.set(b.x + d.x * half, elevation(b.x + d.x * (half + 2.4)) + 0.32, b.z + d.z * half);
+      this.arrow.rotation.set(-Math.PI / 2, Math.atan2(-d.x, -d.z), 0);
+      m.color.set(hits ? "#ffd23f" : "#ffffff");
+      goal = hits ? 0.75 + Math.sin(this.time * 9) * 0.2 : 0.3;
+    }
+    m.opacity += (goal - m.opacity) * 0.25;
+    this.arrow.visible = m.opacity > 0.02;
   }
   move(dt: number) {
     const sx =
@@ -767,6 +976,8 @@ export class Game {
         Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) +
         this.stick.y;
     const v = new T.Vector2(sx + sy, sy - sx);
+    // Not steering: a smash that's out of reach carries the monster to its target.
+    if (v.lengthSq() < 0.01 && this.attackCd > 0 && !this.targets().length) v.copy(this.lunge);
     if (v.lengthSq() < 0.01) return false;
     v.normalize();
     const p = this.monster.root.position,
@@ -840,6 +1051,7 @@ export class Game {
         if (this.keys.has("Space") || this.attackHeld) this.smash();
         this.updateCars(dt);
         this.updateDrones(dt);
+        this.updateBoss(dt);
         this.blasts = this.blasts.filter((b) => {
           b.t -= dt;
           if (b.t > 0) return true;
@@ -859,6 +1071,7 @@ export class Game {
     if (r.state !== "paused") {
       this.time += dt;
       this.updateBuildings(dt);
+      this.people.update(dt, this.time, p, this.block.buildings);
       this.fx.update(dt);
       this.shake = Math.max(0, this.shake - raw);
       this.hurtTime = Math.max(0, this.hurtTime - dt * 2.5);
@@ -883,10 +1096,12 @@ export class Game {
     this.ring.scale.setScalar(this.scaleNow * (1 + Math.sin(this.time * 4) * 0.03));
     this.ring.material.opacity = 0.55 + this.rampBlend * 0.4;
     const scale =
-      (r.state === "ready" ? (innerWidth < 760 ? 1.3 : 1.1) : innerWidth < 600 ? 0.57 : 0.63) * (1 + 0.12 * this.rampBlend);
-    const desired = new T.Vector3(35, 37, 41).multiplyScalar(scale).add(new T.Vector3(p.x * 0.9, 0, p.z * 0.9));
+      (r.state === "ready" ? (innerWidth < 760 ? 1.3 : 1.1) : this.camera.aspect < 0.8 ? 0.76 : 0.63) * (1 + 0.12 * this.rampBlend + (this.boss ? 0.24 : 0));
+    // Lean toward Sutro Tower so it stays in the picture.
+    const focus = this.boss ? p.clone().lerp(this.boss.at, 0.38) : p,
+      desired = new T.Vector3(35, 37, 41).multiplyScalar(scale).add(new T.Vector3(focus.x * 0.9, 0, focus.z * 0.9));
     this.camera.position.lerp(desired, 1 - Math.exp(-raw * 5));
-    this.look.lerp(new T.Vector3(p.x, r.state === "ready" ? 2.5 : 0.6, p.z + (r.state === "ready" ? -6 : 0)), 1 - Math.exp(-raw * 5));
+    this.look.lerp(new T.Vector3(focus.x, r.state === "ready" ? 2.5 : this.boss ? 3 : 0.6, focus.z + (r.state === "ready" ? -6 : 0)), 1 - Math.exp(-raw * 5));
     this.camera.lookAt(this.look);
     if (!this.reduced && r.state !== "paused") {
       this.camera.position.addScaledVector(this.shakeDir, Math.sin(this.shake * 38) * this.shake * 1.6);
@@ -898,7 +1113,14 @@ export class Game {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
-    this.sky.position.copy(this.camera.position);
+    this.air.update(raw, this.camera.position);
+    if (r.state === "playing" && this.quality.frame(raw)) {
+      this.renderer.setPixelRatio(this.quality.ratio);
+      this.air.key.castShadow = this.quality.shadows;
+      this.resize();
+    }
+    // Shadows every other frame: half the work, and nobody can tell.
+    this.renderer.shadowMap.needsUpdate = this.air.key.castShadow && (this.evenFrame = !this.evenFrame);
     this.composer.render();
     this.onUpdate();
   }

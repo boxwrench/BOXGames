@@ -18,7 +18,10 @@ export type SoundKind =
   | "mission"
   | "step"
   | "extend"
-  | "end";
+  | "end"
+  | "creak"
+  | "beam"
+  | "roar";
 interface Voice {
   type?: OscillatorType;
   f0: number;
@@ -180,6 +183,18 @@ export class Sound {
         break;
       case "step":
         this.voice({ f0: 62 * amount, f1: 30, dur: 0.12, vol: 0.22 });
+        break;
+      case "creak":
+        this.voice({ type: "sawtooth", f0: 95, f1: 38, dur: 0.55, vol: 0.2, attack: 0.08, filter: { type: "bandpass", f0: 500, f1: 180, q: 5 } });
+        this.hiss({ dur: 0.6, vol: 0.2, attack: 0.3, filter: { type: "lowpass", f0: 300, f1: 1500 } });
+        break;
+      case "beam":
+        this.voice({ type: "sawtooth", f0: 1900, f1: 180, dur: 0.28, vol: 0.13, filter: { type: "lowpass", f0: 5000, f1: 600 } });
+        this.voice({ f0: 180, f1: 50, dur: 0.3, vol: 0.4 });
+        break;
+      case "roar":
+        // Sutro clears its throat: an old broadcast tower's foghorn.
+        for (const f of [58, 61, 87]) this.voice({ type: "sawtooth", f0: f, f1: f * 0.8, dur: 1.5, vol: 0.24, attack: 0.15, filter: { type: "lowpass", f0: 900, f1: 200, q: 3 } });
         break;
       case "end":
         [392, 330, 262].forEach((f, i) => this.voice({ type: "triangle", f0: f, dur: 0.35, vol: 0.2, at: t + i * 0.16 }));

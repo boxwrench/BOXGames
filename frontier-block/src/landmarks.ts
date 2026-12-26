@@ -1,6 +1,7 @@
 import * as T from "three";
-import { box, cubeGeo } from "./monster";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { box } from "./monster";
+import { bake, clad, clay } from "./kit";
+import { mulberry32 } from "./rules";
 // A compressed, theatrical SF panorama. These are scenery, outside the playable grid.
 export function makeLandmarks() {
   const root = new T.Group();
@@ -14,29 +15,38 @@ export function makeLandmarks() {
     return m;
   };
   const beam = (parent: T.Object3D, a: T.Vector3, b: T.Vector3, width: number, color: string) => {
-    const m = new T.Mesh(new T.CylinderGeometry(width, width, a.distanceTo(b), 5), material(color));
+    const m = new T.Mesh(new T.CylinderGeometry(width, width, a.distanceTo(b), 6), material(color));
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     parent.add(m);
     return m;
   };
-  const bay = mesh(new T.PlaneGeometry(145, 82), "#5fa6c2", [-28, -2.15, -30]);
-  bay.rotation.x = -Math.PI / 2;
-  bay.rotation.z = Math.PI / 4;
-  // Thin painted bands read as calm bay water, without a costly water shader.
-  for (let i = 0; i < 28; i++) {
-    const x = -65 + ((i * 19) % 100),
-      z = -61 + ((i * 13) % 38);
-    box(root, [2 + (i % 6), 0.015, 0.06], [x, -2.12, z], "#a8d8e2");
-  }
+  const random = mulberry32(1906),
+    pick = <X>(list: X[]) => list[Math.floor(random() * list.length)];
   for (let i = 0; i < 9; i++) {
-    const hill = mesh(
-      new T.SphereGeometry(1, 16, 10),
-      i % 2 ? "#8fb27a" : "#76a06a",
-      [-75 + i * 9, -1, -44 - (i % 3) * 8],
-      [12, 5 + (i % 3) * 2, 9],
-    );
+    const at = [-75 + i * 9, -1, -44 - (i % 3) * 8],
+      size = [12, 5 + (i % 3) * 2, 9],
+      hill = clad(mesh(new T.SphereGeometry(1, 28, 16), i % 2 ? "#7f9c5a" : "#6c8f54", at, size), "grass");
     hill.rotation.y = 0.5;
+    // Rows of little houses and cypresses climbing the slopes.
+    for (let k = 0; k < 46; k++) {
+      const a = 0.2 + random() * 2.3,
+        ring = Math.floor(random() * 5) / 5,
+        r = 0.4 + ring * 0.52,
+        lx = Math.cos(a) * r,
+        lz = Math.sin(a) * r,
+        ly = Math.sqrt(Math.max(0, 1 - r * r)),
+        c = Math.cos(0.5),
+        q = Math.sin(0.5),
+        x = at[0] + lx * size[0] * c + lz * size[2] * q,
+        z = at[2] - lx * size[0] * q + lz * size[2] * c,
+        y = at[1] + ly * size[1];
+      if (k % 3) {
+        const h = 0.55 + random() * 0.5;
+        clad(box(root, [0.7, h + 0.5, 0.7], [x, y + h / 2 - 0.2, z], pick(["#e8d8c0", "#e0a890", "#a8c4d0", "#e8cf90", "#c8d8b8", "#f0ece0"])), "tower");
+        mesh(new T.ConeGeometry(0.62, 0.36, 4), pick(["#a5543f", "#6a6f78", "#8a5a48"]), [x, y + h + 0.22, z]).rotation.y = Math.PI / 4;
+      } else clad(mesh(new T.ConeGeometry(0.34, 1.5, 7), "#3f6b42", [x, y + 0.6, z]), "leaves");
+    }
   }
   const bridge = new T.Group();
   bridge.position.set(-34, -1.7, -28);
@@ -64,8 +74,13 @@ export function makeLandmarks() {
     bridge.add(cable);
   }
   // Alcatraz: rocky island, low cellhouse, and the lighthouse.
-  mesh(new T.SphereGeometry(1, 16, 8), "#a9ad8c", [-39, -1.7, -8], [6, 1.2, 3.3]);
-  box(root, [5.7, 1.5, 2.4], [-39, -0.1, -8], "#d9d3b8");
+  clad(mesh(new T.SphereGeometry(1, 28, 14), "#8f8a6c", [-39, -1.7, -8], [6, 1.2, 3.3]), "grass");
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * 6.28;
+    clad(mesh(new T.IcosahedronGeometry(0.4 + random() * 0.35, 0), "#8d8576", [-39 + Math.cos(a) * 5.7, -2.1, -8 + Math.sin(a) * 3.1]), "plaster");
+  }
+  for (let i = 0; i < 9; i++) clad(mesh(new T.IcosahedronGeometry(0.4, 1), "#5a8a48", [-43.4 + i * 0.95, -0.72, -5.9 + (i % 2) * 0.4]), "leaves");
+  clad(box(root, [5.7, 1.5, 2.4], [-39, -0.1, -8], "#d9d3b8"), "tower");
   box(root, [6, 0.18, 2.7], [-39, 0.72, -8], "#8f9a8e");
   for (let i = 0; i < 9; i++) box(root, [0.22, 0.4, 0.03], [-41.3 + i * 0.57, 0.05, -6.78], "#748580");
   mesh(new T.CylinderGeometry(0.28, 0.43, 2.8, 8), "#e8dfc6", [-36.4, 0.6, -8]);
@@ -73,24 +88,49 @@ export function makeLandmarks() {
   // A waterfront connecting the diorama to a miniature downtown skyline.
   // Continuous mainland covers the entire skyline footprint (x -29..31, z -45..-23).
   // Top matches tower foundations at -1.4; only Alcatraz is a separate island.
-  box(root, [60, 1.5, 22], [1, -2.15, -34], "#d5d3bc");
-  box(root, [8, 1.5, 16], [-26, -2.15, -18], "#d5d3bc");
-  box(root, [60, .18, .45], [1, -1.42, -44.8], "#a8af99");
-  box(root, [.45, .18, 22], [-28.8, -1.42, -34], "#a8af99");
-  box(root, [.45, .18, 16], [-29.8, -1.42, -18], "#a8af99");
-  box(root, [48, .04, 2.3], [2, -1.37, -25.2], "#abb6a9");
-  box(root, [5, .4, 2.5], [-32, -1.6, -27], "#c2bba5");
+  clad(box(root, [60, 1.5, 22], [1, -2.15, -34], "#a9a294"), "slabs");
+  clad(box(root, [8, 1.5, 16], [-26, -2.15, -18], "#a9a294"), "slabs");
+  for (const z of [-25.2, -31.6, -36.6]) clad(box(root, [56, 0.04, 1.7], [1, -1.38, z], "#5b636d"), "asphalt");
+  for (let i = 0; i < 9; i++) clad(box(root, [1.1, 0.045, 18], [-24 + i * 6.4, -1.375, -34], "#5b636d"), "asphalt");
+  // Piers reaching into the bay, each with its shed.
+  for (let i = 0; i < 7; i++) {
+    const x = -5 + i * 5.4;
+    clad(box(root, [1.9, 0.3, 4.6], [x, -1.65, -21.2], "#8a7a66"), "wood");
+    clad(box(root, [1.5, 0.7, 3.4], [x, -1.15, -21.5], pick(["#e8dfca", "#c9d6d8", "#e4c8a8"])), "ribbed");
+    clad(box(root, [1.65, 0.1, 3.6], [x, -0.76, -21.5], "#7f8d92"), "ribbed");
+  }
+  for (let i = 0; i < 26; i++) clad(mesh(new T.IcosahedronGeometry(0.55, 1), pick(["#4f8f48", "#6aa348", "#3d7f4a"]), [-26 + i * 2.2, -0.85, -24.1]), "leaves");
+  // Downtown: four rows of towers, low by the water and tall behind, each with its own shape and top.
   const skyline = new T.Group();
   root.add(skyline);
-  for (let i = 0; i < 14; i++) {
-    const x = -10 + i * 2.65,
-      z = -34 - (i % 3) * 3,
-      h = 3 + ((i * 7) % 9);
-    box(skyline, [1.8, h, 2], [x, h / 2 - 1.4, z], i % 2 ? "#b7c8c4" : "#c4cec1");
-    for (let f = 0; f < h; f += 1.3) box(skyline, [1.84, 0.12, 2.04], [x, f - 1, z], "#dce0cf");
-  }
+  const stone = ["#c8bda8", "#b7c8d0", "#d4c0a0", "#9fb2bd", "#c9a68c", "#dcd6c8", "#8fa4b4", "#b48f7c"];
+  for (let row = 0; row < 4; row++)
+    for (let i = 0; i < 19; i++) {
+      const x = -26.5 + i * 3.05 + (row % 2) * 1.4 + (random() - 0.5) * 0.5,
+        z = -27.9 - row * 4.6;
+      // Leave room for the famous ones.
+      if (Math.hypot(x - 0, z + 38) < 3.4 || Math.hypot(x - 11, z + 33) < 3 || (x < -8.5 && x > -17.5 && row === 0) || x > 30) continue;
+      const w = 1.6 + random() * 0.8,
+        d = 1.6 + random() * 0.8,
+        tall = (1.4 + row * 1.7 + random() * (2 + row * 1.6)) * (x < -14 ? 0.55 : 1),
+        color = pick(stone);
+      clad(box(skyline, [w, tall, d], [x, tall / 2 - 1.4, z], color), "tower");
+      box(skyline, [w + 0.12, 0.12, d + 0.12], [x, tall - 1.36, z], "#e6dfd0");
+      const style = random();
+      if (style < 0.4 && tall > 3) {
+        // Stepped back near the top.
+        const up = tall * 0.32;
+        clad(box(skyline, [w * 0.68, up, d * 0.68], [x, tall - 1.4 + up / 2, z], color), "tower");
+        box(skyline, [w * 0.74, 0.1, d * 0.74], [x, tall - 1.36 + up, z], "#e6dfd0");
+        box(skyline, [0.06, 1.3, 0.06], [x, tall + up - 0.8, z], "#7f8d92");
+      } else if (style < 0.55 && row < 2) clad(mesh(new T.ConeGeometry(w * 0.74, 0.8, 4), "#8a5a48", [x, tall - 0.95, z]), "shingle").rotation.y = Math.PI / 4;
+      else {
+        clad(box(skyline, [w * 0.4, 0.4, d * 0.4], [x + w * 0.15, tall - 1.12, z], "#a8b0b2"), "ribbed");
+        box(skyline, [w * 0.2, 0.25, d * 0.3], [x - w * 0.24, tall - 1.2, z], "#8d979b");
+      }
+    }
   // Salesforce Tower: tapering blue glass and a rounded crown.
-  const tower = mesh(new T.CylinderGeometry(1.35, 2.2, 17, 24), "#8baab1", [0, 7.1, -38]);
+  const tower = clad(mesh(new T.CylinderGeometry(1.35, 2.2, 17, 28), "#8fb0bd", [0, 7.1, -38]), "tower");
   mesh(new T.SphereGeometry(1, 24, 12), "#d0dcd5", [0, 15.6, -38], [1.35, 1.9, 1.35]);
   for (let i = 0; i < 23; i++) {
     const r = 2.18 - i * 0.036;
@@ -99,21 +139,29 @@ export function makeLandmarks() {
   }
   tower.name = "Salesforce Tower";
   // Transamerica Pyramid with its unmistakable winged base and spire.
-  const pyramid = mesh(new T.CylinderGeometry(0.08, 2.2, 13, 4), "#f1e9d1", [11, 5, -33]);
+  const pyramid = clad(mesh(new T.CylinderGeometry(0.08, 2.2, 13, 4), "#e6dcc4", [11, 5, -33]), "tower");
   pyramid.rotation.y = Math.PI / 4;
   box(root, [0.1, 2.2, 0.1], [11, 12.5, -33], "#dfd8c7");
   for (const side of [-1, 1]) box(root, [0.52, 4.2, 1.1], [11 + side * 1.2, 3.1, -33], "#e0d8bf");
   // Coit Tower perched on Telegraph Hill.
-  mesh(new T.SphereGeometry(1, 18, 10), "#86ad72", [-24, -1.1, -17], [5.3, 2.9, 4]);
-  mesh(new T.CylinderGeometry(0.75, 1, 6, 12), "#e5d8b6", [-24, 4.2, -17]);
+  clad(mesh(new T.SphereGeometry(1, 32, 18), "#76994f", [-24, -1.1, -17], [5.3, 2.9, 4]), "grass");
+  for (let i = 0; i < 40; i++) {
+    const a = random() * 6.28,
+      r = 0.32 + random() * 0.6,
+      y = -1.1 + Math.sqrt(1 - r * r) * 2.9;
+    clad(mesh(new T.IcosahedronGeometry(0.4 + random() * 0.3, 1), pick(["#3f7f45", "#57923f", "#4d8a52"]), [-24 + Math.cos(a) * r * 5.3, y + 0.15, -17 + Math.sin(a) * r * 4]), "leaves");
+  }
+  clad(mesh(new T.CylinderGeometry(0.75, 1, 6, 20), "#e5d8b6", [-24, 4.2, -17]), "plaster");
+  for (let i = 0; i < 12; i++) box(root, [0.09, 5.6, 0.09], [-24 + Math.cos((i * Math.PI) / 6) * 0.86, 4.2, -17 + Math.sin((i * Math.PI) / 6) * 0.86], "#d2c4a0");
   mesh(new T.CylinderGeometry(0.98, 0.85, 0.8, 12), "#ece2c4", [-24, 7.5, -17]);
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4;
     box(root, [0.18, 0.5, 0.18], [-24 + Math.cos(a) * 0.83, 7.5, -17 + Math.sin(a) * 0.83], "#7e8f81");
   }
   // Ferry Building clock tower and Embarcadero pier.
-  box(root, [7, 1.4, 2], [-13, -0.7, -28], "#e3d9ba");
-  box(root, [1.2, 5, 1.2], [-13, 1.8, -28], "#e6dcc1");
+  clad(box(root, [7.4, 1.4, 2], [-13, -0.7, -28], "#e3d9ba"), "tower");
+  box(root, [7.6, 0.12, 2.2], [-13, 0.05, -28], "#c9bfa4");
+  clad(box(root, [1.2, 5, 1.2], [-13, 1.8, -28], "#e6dcc1"), "tower");
   mesh(new T.ConeGeometry(0.96, 1.4, 4), "#758f87", [-13, 5, -28]).rotation.y = Math.PI / 4;
   const clock = mesh(new T.CircleGeometry(0.42, 20), "#f9f3df", [-13, 3.5, -27.38]);
   const hand = box(root, [0.035, 0.32, 0.035], [-13, 3.57, -27.34], "#516960");
@@ -134,33 +182,32 @@ export function makeLandmarks() {
   sailMesh.position.y = 0.25;
   boat.add(sailMesh);
   boat.rotation.y = 0.6;
-  // Batch the static skyline by material; landmarks add ~30 draws, not hundreds.
-  root.updateMatrixWorld(true);
-  const batches = new Map<string, { material: T.Material; parts: T.BufferGeometry[] }>(),
-    oldGeometry = new Set<T.BufferGeometry>(),
-    oldMaterial = new Set<T.Material>();
-  root.traverse((object) => {
-    if (!(object instanceof T.Mesh)) return;
-    const mat = object.material as T.MeshStandardMaterial,
-      key = mat.color.getHexString() + ":" + mat.side;
-    if (!batches.has(key)) batches.set(key, { material: mat, parts: [] });
-    else if (batches.get(key)!.material !== mat) oldMaterial.add(mat);
-    let geometry = object.geometry.clone().applyMatrix4(object.matrixWorld);
-    if (geometry.index) {
-      const expanded = geometry.toNonIndexed();
-      geometry.dispose();
-      geometry = expanded;
-    }
-    batches.get(key)!.parts.push(geometry);
-    if (object.geometry !== cubeGeo) oldGeometry.add(object.geometry);
-  });
-  root.clear();
-  for (const batch of batches.values()) {
-    const geometry = mergeGeometries(batch.parts);
-    batch.parts.forEach((part) => part.dispose());
-    if (geometry) root.add(new T.Mesh(geometry, batch.material));
+  // More sails out on the bay, and a container ship heading for Oakland.
+  for (const [x, z, turn] of [[-47, -17, 2.2], [-31, 4, 0.4], [-52, 2, 1.1], [-36, 14, 2.7]]) {
+    const other = boat.clone();
+    other.position.set(x, -1.95, z);
+    other.rotation.y = turn;
+    other.scale.setScalar(0.8);
+    root.add(other);
   }
-  oldGeometry.forEach((g) => g.dispose());
-  oldMaterial.forEach((m) => m.dispose());
-  return root;
+  const ship = new T.Group();
+  ship.position.set(-56, -1.9, -14);
+  ship.rotation.y = 0.9;
+  root.add(ship);
+  box(ship, [2.4, 1.1, 11], [0, 0.1, 0], "#2f4a6a");
+  box(ship, [2.44, 0.35, 11.04], [0, -0.35, 0], "#a83a30");
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 3; b++) for (let h = 0; h < 1 + ((a + b) % 3); h++) clad(box(ship, [0.7, 0.6, 1.3], [(b - 1) * 0.74, 0.95 + h * 0.62, -2.6 + a * 1.36], pick(["#d9584a", "#3f8fc4", "#e8b23f", "#5fa86a", "#e8e2d4"])), "ribbed");
+  clad(box(ship, [2, 2.4, 1.2], [0, 1.8, -4.5], "#f4f0e4"), "tower");
+  // The whole panorama becomes one mesh.
+  root.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const m = o.material as T.MeshStandardMaterial;
+    o.userData.color = "#" + m.color.getHexString();
+    m.dispose();
+  });
+  const paint = clay(0.85);
+  paint.side = T.DoubleSide; // the sails
+  const panorama = bake(root, paint);
+  panorama.castShadow = panorama.receiveShadow = false;
+  return panorama;
 }

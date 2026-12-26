@@ -27,6 +27,9 @@ export interface Round {
   golden: number;
   gas: number;
   bestMultiplier: number;
+  /** Longest run of buildings knocking each other over. */
+  dominoes: number;
+  bosses: number;
 }
 export const createRound = (): Round => ({
   state: "ready",
@@ -48,6 +51,8 @@ export const createRound = (): Round => ({
   golden: 0,
   gas: 0,
   bestMultiplier: 1,
+  dominoes: 0,
+  bosses: 0,
 });
 export const comboMultiplier = (r: Round) => Math.min(5, 1 + Math.floor(r.combo / 2));
 // Rampage doubles whatever the combo has earned, so the ceiling is ×10.
@@ -69,7 +74,10 @@ export function damageScore(r: Round) {
   return n;
 }
 // Each demolition buys time; later blocks are stingier.
-export const extendFor = (wave: number) => Math.max(1, 3 - 0.5 * (wave - 1));
+export const extendFor = (wave: number) => Math.max(0.4, 3 - 0.5 * (wave - 1));
+/** …and so are cleared blocks and drones, so every run ends sooner or later. */
+export const clearSeconds = (wave: number) => Math.max(2, WAVE_SECONDS + 1 - wave);
+export const droneSeconds = (wave: number) => Math.max(0.3, 1.5 - 0.3 * (wave - 1));
 export function demolish(r: Round, height: number, kind: Kind = "normal") {
   r.combo++;
   r.destroyed++;
@@ -78,7 +86,7 @@ export function demolish(r: Round, height: number, kind: Kind = "normal") {
   r.bestCombo = Math.max(r.bestCombo, r.combo);
   r.bestMultiplier = Math.max(r.bestMultiplier, multiplier(r));
   const points = Math.round(180 + height * 50) * multiplier(r) * (kind === "golden" ? 3 : 1);
-  const extend = extendFor(r.wave) + (kind === "golden" ? 4 : 0);
+  const extend = extendFor(r.wave) + (kind === "golden" ? Math.max(1, 4.5 - r.wave / 2) : 0);
   r.score += points;
   r.seconds += extend;
   if (kind === "golden") r.golden++;
@@ -88,7 +96,7 @@ export function demolish(r: Round, height: number, kind: Kind = "normal") {
 export function clearWave(r: Round) {
   const bonus = 1000 * r.wave;
   r.score += bonus;
-  r.seconds += WAVE_SECONDS;
+  r.seconds += clearSeconds(r.wave);
   r.wave++;
   r.waveDestroyed = 0;
   return bonus;
@@ -108,15 +116,33 @@ export function startRampage(r: Round) {
 export function droneScore(r: Round) {
   const n = 250 * multiplier(r);
   r.score += n;
-  r.seconds += 1.5;
+  r.seconds += droneSeconds(r.wave);
   r.drones++;
   if (r.combo > 0) r.comboTime = COMBO_WINDOW;
   return n;
 }
+/** A falling building took out another: each link in the chain pays more than the last. */
+export function dominoScore(r: Round, chain: number) {
+  const n = 300 * (chain - 1) * multiplier(r);
+  r.dominoes = Math.max(r.dominoes, chain);
+  r.score += n;
+  return n;
+}
+export const BOSS_SECONDS = 12;
+/** Sutro Tower walks into every second block, tougher each time; 0 means no visit. */
+export const bossHealth = (wave: number) => (wave % 2 ? 0 : 16 + 4 * wave);
+export function bossScore(r: Round) {
+  const n = 3000 * multiplier(r);
+  r.score += n;
+  r.seconds += BOSS_SECONDS;
+  r.bosses++;
+  if (r.combo > 0) r.comboTime = COMBO_WINDOW;
+  return n;
+}
 // Rampaging monsters shrug off drone fire.
-export function hurt(r: Round) {
+export function hurt(r: Round, seconds = HURT_SECONDS) {
   if (r.rampage > 0 || r.state !== "playing") return false;
-  r.seconds = Math.max(0, r.seconds - HURT_SECONDS);
+  r.seconds = Math.max(0, r.seconds - seconds);
   r.combo = 0;
   r.comboTime = 0;
   return true;

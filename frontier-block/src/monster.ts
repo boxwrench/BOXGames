@@ -1,5 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { cubeGeo } from "./kit";
+import { hide } from "./surfaces";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 export interface Stats {
   speed: number;
@@ -68,7 +70,7 @@ export const roster = [
   },
 ];
 export type Model = (typeof roster)[number];
-export const cubeGeo = new T.BoxGeometry(1, 1, 1);
+export { cubeGeo };
 export function box(parent: T.Object3D, size: number[], pos: number[], color: T.ColorRepresentation, roughness = 0.8) {
   const m = new T.Mesh(cubeGeo, new T.MeshStandardMaterial({ color, roughness }));
   m.scale.set(...(size as [number, number, number]));
@@ -305,11 +307,14 @@ export class Monster {
     const bounds = new T.Box3().setFromObject(toy);
     toy.scale.multiplyScalar(model.height / (bounds.max.y - bounds.min.y));
     toy.position.y = -new T.Box3().setFromObject(toy).min.y;
+    toy.traverse((o) => o instanceof T.Mesh && hide(o.material as T.MeshStandardMaterial, model.id === "fable" ? 0.045 : 0.02));
     if (loadModel) void this.load(toy);
   }
   async load(toy: T.Group) {
     try {
-      const url = `/assets/${this.model.id}-animated.glb`;
+      // Opt in with ?models, so ordinary visitors don't request files that aren't there.
+      if (!new URLSearchParams(location.search).has("models")) return;
+      const url = `${import.meta.env.BASE_URL}assets/${this.model.id}-animated.glb`;
       const response = await fetch(url, { method: "HEAD" });
       if (!response.ok || !response.headers.get("content-type")?.match(/gltf|octet-stream/)) return;
       const gltf = await new GLTFLoader().loadAsync(url);

@@ -8,6 +8,8 @@ import {
   multiplier,
   rank,
   mulberry32,
+  clearSeconds,
+  droneSeconds,
   extendFor,
   clearWave,
   addRage,
@@ -51,7 +53,11 @@ test("demolitions buy time, and later blocks buy less", () => {
   assert.equal(demolish(r, 2).extend, 3);
   assert.equal(r.seconds, 13);
   assert.equal(extendFor(3), 2);
-  assert.equal(extendFor(9), 1);
+  assert.equal(extendFor(9), 0.4);
+  for (const f of [extendFor, clearSeconds, droneSeconds]) {
+    for (let w = 1; w < 20; w++) assert.ok(f(w + 1) <= f(w) && f(w + 1) > 0, `${f.name} at block ${w + 1}`);
+    assert.ok(f(12) <= f(1) / 3, `${f.name} dries up`);
+  }
   assert.equal(demolish(r, 2, "golden").extend, 7);
 });
 test("golden towers triple points; gas stations are counted", () => {
@@ -151,10 +157,10 @@ test("missions are seeded, distinct, and pay out exactly once", () => {
     list = pickMissions(7);
   const target = list[0];
   assert.equal(completeMissions(r, list, done).length, 0);
-  // Force the first mission's stat past its goal through the round's own fields.
+  // Push every counter past the first mission's goal (one more, as a one-knock domino is a chain of two).
   const probe = { ...r };
   for (const key of Object.keys(probe) as (keyof typeof r)[])
-    if (typeof r[key] === "number") (r as unknown as Record<string, number>)[key] = target.goal;
+    if (typeof r[key] === "number") (r as unknown as Record<string, number>)[key] = target.goal + 1;
   const before = r.score;
   const first = completeMissions(r, list, done);
   assert.ok(first.some((m) => m.id === target.id));

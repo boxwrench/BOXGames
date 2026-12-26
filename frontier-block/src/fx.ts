@@ -1,11 +1,12 @@
 import * as T from "three";
-import { cubeGeo } from "./monster";
+import { cubeGeo } from "./kit";
 import { elevation } from "./city";
 // Pooled effects: one instanced mesh for all debris, recycled dust sprites, additive flashes and rings.
 const DEBRIS = 700,
   DUST = 160,
   FLASHES = 20,
-  RINGS = 16;
+  RINGS = 16,
+  BEAMS = 8;
 interface Dust {
   sprite: T.Sprite;
   velocity: T.Vector3;
@@ -41,6 +42,12 @@ function softTexture() {
   tex.colorSpace = T.SRGBColorSpace;
   return tex;
 }
+interface Beam {
+  mesh: T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial>;
+  life: number;
+  width: number;
+}
+const UP = new T.Vector3(0, 1, 0);
 export class FX {
   root = new T.Group();
   reduced = false;
@@ -56,6 +63,7 @@ export class FX {
   private dust: Dust[] = [];
   private flashes: Flash[] = [];
   private rings: Ring[] = [];
+  private beams: Beam[] = [];
   private m = new T.Matrix4();
   private q = new T.Quaternion();
   private e = new T.Euler();
@@ -91,6 +99,14 @@ export class FX {
       this.root.add(mesh);
       this.flashes.push({ mesh, life: 0, max: 1, size: 1 });
     }
+    const rod = new T.CylinderGeometry(1, 1, 1, 12, 1, true);
+    for (let i = 0; i < BEAMS; i++) {
+      const mesh = new T.Mesh(rod, new T.MeshBasicMaterial({ transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }));
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.root.add(mesh);
+      this.beams.push({ mesh, life: 0, width: 1 });
+    }
     const ring = new T.RingGeometry(0.86, 1, 64);
     for (let i = 0; i < RINGS; i++) {
       const mesh = new T.Mesh(
@@ -102,6 +118,22 @@ export class FX {
       this.root.add(mesh);
       this.rings.push({ mesh, life: 0, max: 1, radius: 1 });
     }
+  }
+  /** A bolt of light from one point to another. */
+  beam(from: T.Vector3, to: T.Vector3, color: T.ColorRepresentation, width: number) {
+    const b = this.beams.find((p) => p.life <= 0) ?? this.beams[0],
+      along = to.clone().sub(from);
+    b.mesh.position.copy(from).addScaledVector(along, 0.5);
+    b.mesh.quaternion.setFromUnitVectors(UP, along.clone().normalize());
+    b.mesh.scale.set(width, along.length(), width);
+    b.mesh.material.color.set(color).multiplyScalar(this.reduced ? 1 : 3);
+    b.life = 0.3;
+    b.width = width;
+    b.mesh.visible = true;
+    this.flash(to, color, width * 2.6, 0.3, 2);
+  }
+  confetti(at: T.Vector3, count: number) {
+    for (let i = 0; i < count; i += 3) this.burst(at, ["#ff7bc1", "#7de2d1", "#ffe07a", "#8fb0ff"][(i / 3) % 4 | 0], 3, 1.1, 1);
   }
   /** Solid chunks that tumble, bounce and shrink away. */
   burst(at: T.Vector3, color: T.ColorRepresentation, count: number, power = 1, scale = 1) {
@@ -215,6 +247,14 @@ export class FX {
       f.mesh.scale.setScalar(f.size * (0.35 + 0.65 * Math.sqrt(t)));
       f.mesh.material.opacity = (1 - t) * (1 - t);
     }
+    for (const b of this.beams) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      const k = Math.max(0, b.life / 0.3);
+      b.mesh.visible = k > 0;
+      b.mesh.scale.x = b.mesh.scale.z = b.width * k;
+      b.mesh.material.opacity = k;
+    }
     for (const r of this.rings) {
       if (r.life <= 0) continue;
       r.life -= dt;
@@ -234,6 +274,7 @@ export class FX {
     this.debris.instanceMatrix.needsUpdate = true;
     for (const d of this.dust) (d.life = 0), (d.sprite.visible = false);
     for (const f of this.flashes) (f.life = 0), (f.mesh.visible = false);
+    for (const b of this.beams) (b.life = 0), (b.mesh.visible = false);
     for (const r of this.rings) (r.life = 0), (r.mesh.visible = false);
   }
 }

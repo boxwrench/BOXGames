@@ -1,10 +1,11 @@
 # Builds the web games and publishes them to GitHub Pages:
 #   https://boxwrench.github.io/BOXGames/pj-dirt-jumper/
+#   https://boxwrench.github.io/BOXGames/frontier-block/
 name: Deploy web games to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["pj-dirt-jumper/**", ".github/workflows/pages.yml", ".github/pages/**"]
+    paths: ["pj-dirt-jumper/**", "frontier-block/**", ".github/workflows/pages.yml", ".github/pages/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,24 +17,26 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: pj-dirt-jumper
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: pj-dirt-jumper/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - name: Stage site
+          cache-dependency-path: |
+            pj-dirt-jumper/package-lock.json
+            frontier-block/package-lock.json
+      # Each deploy replaces the whole site, so every game is built every time.
+      - name: Test, build and stage each game
         run: |
-          mkdir -p ../_site/pj-dirt-jumper
-          cp -r dist/. ../_site/pj-dirt-jumper/
-          cp ../.github/pages/index.html ../_site/index.html
+          mkdir _site
+          cp .github/pages/index.html _site/index.html
+          for game in pj-dirt-jumper frontier-block; do
+            echo "::group::$game"
+            (cd "$game" && npm ci && npm test && npm run build)
+            cp -r "$game/dist" "_site/$game"
+            echo "::endgroup::"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -42,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}pj-dirt-jumper/
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4

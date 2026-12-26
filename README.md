@@ -59,6 +59,17 @@ grass, with Painterly, Cel and Watercolor styles. Fly, walk or take the guided t
 **[Play](https://boxwrench.github.io/landscape-forge/)** · [Source](https://github.com/boxwrench/landscape-forge) · three.js
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://boxwrench.github.io/BOXGames/frontier-block/"><img src="docs/images/frontier-block.jpg" alt="Frontier Block: an orange monster knocks a San Francisco building into its neighbour"></a>
+
+**Frontier Block**<br>
+Five escaped AI models, one breakable San Francisco. Topple buildings into each other like dominoes, go on a
+rampage, and drop a tower block on Sutro Tower when it walks into town. Keyboard or touch.<br>
+**[Play](https://boxwrench.github.io/BOXGames/frontier-block/)** · [Source](frontier-block/) · Vite + TypeScript + three.js
+</td>
+<td width="50%" valign="top"></td>
+</tr>
 </table>
 
 ## In this repo
@@ -67,6 +78,7 @@ grass, with Painterly, Cel and Watercolor styles. Fly, walk or take the guided t
 | --- | --- |
 | [`snow-crown/`](snow-crown/) | Snow Crown: Roblox snowboarding game in preparation, with a portable Studio and local-worker setup. |
 | [`pj-dirt-jumper/`](pj-dirt-jumper/) | PJ's Dirt Jumper: source, design docs, tests. Deployed to GitHub Pages by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to `main` that touches it. |
+| [`frontier-block/`](frontier-block/) | Frontier Block: source, design doc, tests. Published by the same workflow. |
 | [`archive/noise-floor/`](archive/noise-floor/) | **Archived.** NOISE FLOOR, an early Go + Vulkan (Kaiju Engine) demo starring BX-77 "Boxwrench". Kept for reference; not maintained. |
 
 The other games live in their own repositories (linked above) and host their own pages.

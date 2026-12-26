@@ -17,6 +17,9 @@ export const missionPool: Mission[] = [
   { id: "golden", text: "Topple a golden tower", goal: 1, stat: (r) => r.golden },
   { id: "gas", text: "Blow up 2 gas stations", goal: 2, stat: (r) => r.gas },
   { id: "stomp", text: "Demolish 2 buildings with one stomp", goal: 2, stat: (r) => r.bestStomp },
+  { id: "domino2", text: "Knock one building over with another", goal: 1, stat: (r) => Math.max(0, r.dominoes - 1) },
+  { id: "domino3", text: "Topple a 3-building domino chain", goal: 3, stat: (r) => r.dominoes },
+  { id: "sutro", text: "Fell Sutro Tower", goal: 1, stat: (r) => r.bosses },
   { id: "score", text: "Deal 15,000 damage", goal: 15000, stat: (r) => r.score },
   { id: "flat20", text: "Demolish 20 buildings", goal: 20, stat: (r) => r.destroyed },
 ];
