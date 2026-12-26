@@ -31,7 +31,7 @@ export const T = {
   // Air (spec §5.4)
   diveAfter: 0.25, // s after takeoff before holding pump dives, so late pops still work
   diveGravity: 1.6,
-  diveSpin: 0.25, // more spin input than this is a flip, not a dive (touch flips hold the pad)
+  diveSpin: 0.25, // more spin input than this is a flip, not a dive (Space can be held while flipping)
   spinRate: 420 * deg,
   spinResponse: 8,
   assistRate: 2.25, // rad/s the bike eases toward its flight path with no spin input
@@ -79,7 +79,7 @@ export const T = {
   lineCarry: 1.2, // s of plain riding before a line banks
   stale: [1, 0.6, 0.3, 0.1], // what the 1st, 2nd, 3rd, later uses of a trick in one line pay
   // Wheelies: hold back (or forward, for the nose) and feather it
-  wheelieSpin: 0.5, // spin input that tips the bike up while riding (a 30 px thumb drag)
+  wheelieSpin: 0.5, // spin input that tips the bike up while riding
   wheelieUp: 1.1, // tilt gained per second while held…
   wheelieDown: 1.1, // …and lost per second while not
   wheelieTip: 1.2, // how much the balance runs away from the middle

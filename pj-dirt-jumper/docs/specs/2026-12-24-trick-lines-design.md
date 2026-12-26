@@ -73,7 +73,7 @@ A grab button plus the direction held when it's pressed picks the trick, giving 
 
 - Flips and frontflips stay, and mix with every grab. Existing named combos accept any trick from the same button;
   about ten new fishing names cover the new mixes.
-- **Ground tricks:** hold ← for a wheelie, → for a nose wheelie (touch: drag the pump thumb). Balance drifts, so feather
+- **Ground tricks:** hold ← for a wheelie, → for a nose wheelie (touch: the ↺ / ↻ buttons, which replaced dragging the pump thumb on 2026-12-25 after a real-phone try). Balance drifts, so feather
   it. Losing balance drops the wheels and ends the line; it isn't a crash.
 - **Staleness:** within one line, a repeated trick pays 100 %, 60 %, 30 %, then 10 %, and only its first use raises
   the multiplier.

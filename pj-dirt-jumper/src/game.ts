@@ -104,7 +104,7 @@ export class Game {
     this.autopilot = q === null ? false : q === "tricks" ? "tricks" : "bot";
     this.stage = createStage(container);
     this.hud = new Hud(container);
-    this.input = new Input(window, this.hud.pad, this.hud.grabButtons);
+    this.input = new Input(window, this.hud.pad, this.hud.flipButtons, this.hud.grabButtons);
     this.gen = new TrackGen(seed);
     this.rider = createRider();
     this.trackView = new TrackView(this.gen.track);
@@ -193,7 +193,6 @@ export class Game {
         this.score.handle(e);
         break;
       case "takeoff": {
-        this.input.resetDrag();
         this.apexDone = false;
         const landY = this.gen.track.nextJump(r.lipX)?.aim?.landY ?? r.y,
           hang = (r.vy + Math.sqrt(Math.max(0, r.vy * r.vy + 2 * T.airGravity * (r.y - landY)))) / T.airGravity;
@@ -214,8 +213,8 @@ export class Game {
         this.fx.sparks(V.set(r.x, r.y + 1, 0.4), 10 * e.total, "#c6ff3d", 0.6);
         break;
       case "land": {
-        // The thumb that was flipping starts over, so it doesn't become a wheelie.
-        this.input.resetDrag();
+        // A flip button still held on touchdown must not become a wheelie.
+        this.input.spendFlips();
         const flowBefore = this.score.flow,
           res = this.score.handle(e)!,
           k = Math.min(1.5, e.airTime * 0.6);
@@ -267,7 +266,7 @@ export class Game {
       }
       case "wheelie":
         this.score.handle(e);
-        this.input.resetDrag();
+        this.input.spendFlips();
         if (e.looped) {
           this.hud.callout(this.lines.pick("loopOut", this.depth), "", "bad");
           this.sound.play("sketchy");

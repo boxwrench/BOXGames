@@ -23,11 +23,11 @@ npm run build
 | Pump (push down a slope, then let go; holding on slows you) | Space (or S) | hold left half | A |
 | Pop (let go on the lip) | release Space | lift thumb | release A |
 | Dive (let go to float) | hold Space in the air | hold still in the air | hold A |
-| Backflip / frontflip | ← / → (A / D) | drag the held thumb left / right in the air | left stick |
+| Backflip / frontflip | ← / → (A / D) | ↺ / ↻ buttons | left stick |
 | Superman / Tailwhip / No-Hander | ↑ / ↓ / ↑+↓ together (J / K / L) | 🐟 🎣 🐠 buttons | X / Y / B |
-| …with back: Can-Can / Barspin / Toboggan | add ← | drag left + button | stick left + button |
-| …with forward: Belly Flop / Propeller / Fish Slap | add → | drag right + button | stick right + button |
-| Wheelie / nose wheelie (feather it, or PJ loops out) | ← / → while riding | drag while riding | left stick |
+| …with back: Can-Can / Barspin / Toboggan | add ← | hold ↺ + button | stick left + button |
+| …with forward: Belly Flop / Propeller / Fish Slap | add → | hold ↻ + button | stick right + button |
+| Wheelie / nose wheelie (feather it, or PJ loops out) | ← / → while riding | ↺ / ↻ while riding | left stick |
 | Restart | R / Enter | button | — |
 
 Land with the bike lined up with the slope; let go of grabs before touchdown. A perfect pop with speed can reach a **high line** (dock, log or boat). The first crash or stall is a **snag**: PJ loses Flow and rides on, but another before the frayed line mends (10–25 s) ends the run. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` adds grabs).
@@ -55,7 +55,7 @@ and is versioned by their content, so each deploy reaches players on their next 
 ## Mobile
 
 `node scripts/mobile.mjs` (dev server running) drives emulated phones and a tablet in portrait and landscape with real
-touch events: title and results fit on screen, SEND IT / SEND IT AGAIN taps work, the pump pad, drag-to-flip and grab
+touch events: title and results fit on screen, SEND IT / SEND IT AGAIN taps work, the pump pad, flip and grab
 buttons respond, HUD controls don't overlap. Name devices to check only those (`node scripts/mobile.mjs "Pixel 7"`). Slow devices step the render resolution down automatically, then drop
 shadows (`src/render/quality.ts`). Audio and speech unlock on the first tap, including iOS Safari.
 

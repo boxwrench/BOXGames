@@ -31,14 +31,32 @@ export function padActions(gp: PadLike | null): Actions | null {
     grab: [!!gp.buttons[2]?.pressed, !!gp.buttons[3]?.pressed, !!gp.buttons[1]?.pressed],
   };
 }
-/** Horizontal thumb drag on the pump pad → spin; left is backflip. */
-export const dragSpin = (dx: number) => Math.max(-1, Math.min(1, dx / 60));
-/** Keyboard, touch (pump pad with drag-to-spin, grab buttons) and gamepad merged into one Actions per frame. */
+/** One on-screen button. It can be held by several fingers, and spent so that a held press stops counting until it's lifted. */
+export class Hold {
+  private pointers = new Set<number>();
+  get held() {
+    return this.pointers.size > 0;
+  }
+  press(id: number) {
+    this.pointers.add(id);
+  }
+  lift(id: number) {
+    this.pointers.delete(id);
+  }
+  spend() {
+    this.pointers.clear();
+  }
+}
+/** Two flip buttons → spin; back is negative, and both at once cancel out. */
+export const flipSpin = (back: boolean, front: boolean) => Number(front) - Number(back);
+/** Keyboard, touch (pump pad, flip buttons, grab buttons) and gamepad merged into one Actions per frame. */
 export class Input {
   private keys = new Set<string>();
-  private pads = new Map<number, { x0: number; x: number }>();
-  private grabs: Set<number>[] = [new Set(), new Set(), new Set()];
-  constructor(win: Window, pad: HTMLElement, grabButtons: HTMLElement[]) {
+  private pump = new Hold();
+  private flips = [new Hold(), new Hold()];
+  private grabs = [new Hold(), new Hold(), new Hold()];
+  constructor(win: Window, pad: HTMLElement, flipButtons: HTMLElement[], grabButtons: HTMLElement[]) {
+    const wired: [HTMLElement, Hold][] = [[pad, this.pump], ...this.flips.map((h, i): [HTMLElement, Hold] => [flipButtons[i], h]), ...this.grabs.map((h, i): [HTMLElement, Hold] => [grabButtons[i], h])];
     win.addEventListener("keydown", (e) => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
@@ -46,52 +64,36 @@ export class Input {
     win.addEventListener("keyup", (e) => this.keys.delete(e.code));
     win.addEventListener("blur", () => {
       this.keys.clear();
-      this.pads.clear();
-      this.grabs.forEach((g) => g.clear());
-      pad.classList.remove("down");
-      grabButtons.forEach((b) => b.classList.remove("down"));
+      for (const [el, hold] of wired) {
+        hold.spend();
+        el.classList.remove("down");
+      }
     });
-    pad.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.pads.set(e.pointerId, { x0: e.clientX, x: e.clientX });
-      pad.setPointerCapture(e.pointerId);
-      pad.classList.add("down");
-    });
-    pad.addEventListener("pointermove", (e) => {
-      const p = this.pads.get(e.pointerId);
-      if (p) p.x = e.clientX;
-    });
-    const padUp = (e: PointerEvent) => {
-      this.pads.delete(e.pointerId);
-      if (!this.pads.size) pad.classList.remove("down");
-    };
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) pad.addEventListener(type, padUp);
-    grabButtons.forEach((button, i) => {
-      button.addEventListener("pointerdown", (e) => {
+    for (const [el, hold] of wired) {
+      el.addEventListener("pointerdown", (e) => {
         e.preventDefault();
-        this.grabs[i].add(e.pointerId);
-        button.setPointerCapture(e.pointerId);
-        button.classList.add("down");
+        hold.press(e.pointerId);
+        el.setPointerCapture(e.pointerId);
+        el.classList.add("down");
       });
       const up = (e: PointerEvent) => {
-        this.grabs[i].delete(e.pointerId);
-        if (!this.grabs[i].size) button.classList.remove("down");
+        hold.lift(e.pointerId);
+        if (!hold.held) el.classList.remove("down");
       };
-      for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) button.addEventListener(type, up);
-    });
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) el.addEventListener(type, up);
+    }
   }
-  /** Call on takeoff so a thumb that drifted while pumping doesn't start a spin. */
-  resetDrag() {
-    for (const p of this.pads.values()) p.x0 = p.x;
+  /** Call on landing and when a wheelie ends: a flip button still held from before must be pressed again. */
+  spendFlips() {
+    this.flips.forEach((f) => f.spend());
   }
   actions(): Actions {
     const kb = keyActions(this.keys),
-      touch = [...this.pads.values()].at(-1),
       gp = padActions(navigator.getGamepads?.().find((g) => g) ?? null) ?? NO_ACTIONS;
     return {
-      pump: this.pads.size > 0 || kb.pump || gp.pump,
-      spin: kb.spin || (touch ? dragSpin(touch.x - touch.x0) : 0) || gp.spin,
-      grab: [0, 1, 2].map((i) => kb.grab[i] || this.grabs[i].size > 0 || gp.grab[i]) as Actions["grab"],
+      pump: this.pump.held || kb.pump || gp.pump,
+      spin: kb.spin || flipSpin(this.flips[0].held, this.flips[1].held) || gp.spin,
+      grab: [0, 1, 2].map((i) => kb.grab[i] || this.grabs[i].held || gp.grab[i]) as Actions["grab"],
     };
   }
 }

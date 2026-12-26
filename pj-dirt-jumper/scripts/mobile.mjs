@@ -1,5 +1,5 @@
 // Emulated-phone checks with real touch events: node scripts/mobile.mjs. Needs the dev server running.
-// For each device: title fits and taps start; the pump pad, drag-to-flip and grab buttons respond to touch; HUD
+// For each device: title fits and taps start; the pump pad, flip buttons and grab buttons respond to touch; HUD
 // controls stay on screen without overlapping; the results screen's buttons work; no page errors.
 import { chromium, devices } from "playwright-core";
 import { readdirSync, mkdirSync } from "node:fs";
@@ -48,7 +48,12 @@ for (const name of DEVICES) {
   await sleep(600);
   if ((await page.evaluate(() => window.game.mode)) !== "play") fail("tapping SEND IT didn't start a run");
   // Keep the controls test deterministic: no surprise Pikeminnow Rocket rides (they take over PJ).
-  await page.evaluate(() => (window.game.rocketAt = 1e9));
+  // Restarting a run allows rockets again, so keep them off after every reset too.
+  await page.evaluate(() => {
+    const g = window.game, reset = g.reset.bind(g);
+    g.reset = (...args) => { reset(...args); g.rocketAt = 1e9; };
+    g.rocketAt = 1e9;
+  });
   // Any leftover hyperspace (e.g. a rocket from the title's demo ride) must be gone once the run starts.
   if (await page.evaluate(() => getComputedStyle(document.querySelector(".warp")).opacity !== "0" || document.querySelector("canvas").style.filter !== "")) fail("hyperspace effect still on after starting a run");
   // HUD: every control on screen, pad circle and grab buttons don't overlap each other or the stats.
@@ -60,6 +65,7 @@ for (const name of DEVICES) {
         ["flow", ".flow"],
         ["pad", ".pad i"],
         ["grabs", ".grabs"],
+        ["flips", ".flips"],
         ["tip", ".tip"],
         ["song", ".nowplaying"],
       ].map(([k, sel]) => {
@@ -72,6 +78,12 @@ for (const name of DEVICES) {
   for (const [k, r] of Object.entries(rects)) if (r.w && (r.x < -1 || r.y < -1 || r.x + r.w > vp.width + 1 || r.y + r.h > vp.height + 1)) fail(`${k} off screen ${JSON.stringify(r)}`);
   for (const [a, b] of [
     ["pad", "grabs"],
+    ["pad", "flips"],
+    ["flips", "grabs"],
+    ["flips", "flow"],
+    ["flips", "stats"],
+    ["flips", "tip"],
+    ["flips", "song"],
     ["stats", "score"],
     ["tip", "score"],
     ["flow", "grabs"],
@@ -82,7 +94,7 @@ for (const name of DEVICES) {
     if (rects[a].w && rects[b].w && overlap(rects[a], rects[b])) fail(`${a} overlaps ${b}`);
   // Waits for the game to respond (up to 4 s), however slowly the emulator draws.
   const responds = (check, arg = null) => page.waitForFunction(check, arg, { timeout: 4000 }).then(() => true, () => false);
-  // Touch: hold the pad to pump (preload charges), let go; drag while airborne to spin; hold a grab button.
+  // Touch: hold the pad to pump (preload charges), let go; hold a flip button while airborne to spin; hold a grab button.
   const padAt = { x: vp.width * 0.25, y: vp.height * 0.6 };
   await touch("touchStart", padAt.x, padAt.y);
   await responds(() => window.game.rider.pump || window.game.rider.state !== "riding");
@@ -94,46 +106,71 @@ for (const name of DEVICES) {
     const r = window.game.rider;
     Object.assign(r, { state: "air", y: r.y + 3, vx: 10, vy: 9, airTime: 0, omega: 0, spun: 0, flips: 0, grab: -1, grabBlend: 0, popped: true });
   });
+  const back = await center("[data-flip]"),
+    front = await center("[data-flip]:nth-child(2)");
+  if (back.width < 56 || front.width < 56) fail(`flip buttons too small ${back.width}`);
+  let spun = true;
+  for (const [b, dir] of [[back, 1], [front, -1]]) {
+    await launch();
+    await touch("touchStart", b.x, b.y);
+    spun &&= await responds((d) => window.game.rider.omega * d > 1, dir);
+    await touch("touchEnd");
+  }
+  // Swiping the pump thumb sideways no longer does anything but pump or dive.
   await launch();
   await touch("touchStart", padAt.x, padAt.y);
   await touch("touchMove", padAt.x - 90, padAt.y);
-  const spun = await responds(() => Math.abs(window.game.rider.omega) > 1 || Math.abs(window.game.rider.spun) > 0.2);
+  await responds(() => window.game.rider.airTime > 0.2);
+  if (await page.evaluate(() => window.game.hud.lean !== 0)) fail("swiping the pump pad still flips");
   await touch("touchEnd");
   await launch();
   const g = await center("[data-grab]");
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: g.x, y: g.y, id: 2 }] });
   const grabbed = await responds(() => window.game.rider.grab === 0);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  // Two thumbs: dragging left or right as a fish button goes down picks the other six tricks, and the labels say so.
-  for (const [dx, want, label] of [[-60, 3, "Can-Can"], [60, 6, "Belly Flop"]]) {
+  // Two thumbs: holding a flip button as a fish button goes down picks the other six tricks, and the labels say so.
+  for (const [b, want, label] of [[back, 3, "Can-Can"], [front, 6, "Belly Flop"]]) {
     await launch();
-    await touch("touchStart", padAt.x, padAt.y);
-    await touch("touchMove", padAt.x + dx, padAt.y);
+    await touch("touchStart", b.x, b.y);
     if (!(await responds((l) => document.querySelector("[data-grab] b").textContent === l, label))) fail(`fish button never said ${label}`);
     await launch();
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: padAt.x + dx, y: padAt.y, id: 1 }, { x: g.x, y: g.y, id: 2 }] });
-    if (!(await responds((id) => window.game.rider.grab === id, want))) fail(`drag ${dx} + fish didn't do ${label}`);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x, y: b.y, id: 1 }, { x: g.x, y: g.y, id: 2 }] });
+    if (!(await responds((id) => window.game.rider.grab === id, want))) fail(`flip button + fish didn't do ${label}`);
     await touch("touchEnd");
   }
-  // Riding: a dragged thumb wheelies, a still one never does.
+  // Riding: the back button wheelies, the pump thumb never does.
   const roll = () => page.evaluate(() => { const g = window.game; g.reset(); Object.assign(g.rider, { x: 26, v: 9 }); });
   await roll();
   await touch("touchStart", padAt.x, padAt.y);
   if (await page.evaluate(() => window.game.rider.wheelie !== 0)) fail("a still thumb started a wheelie");
-  await touch("touchMove", padAt.x - 60, padAt.y);
-  if (!(await responds(() => window.game.rider.wheelie === 1))) fail("dragging back while riding didn't wheelie");
   await touch("touchEnd");
-  // A still, held thumb dives; the same thumb dragged is a flip and must not dive.
-  const fall = async (drag) => {
+  await roll();
+  await touch("touchStart", back.x, back.y);
+  if (!(await responds(() => window.game.rider.wheelie === 1))) fail("the back button didn't wheelie while riding");
+  await touch("touchEnd");
+  // A flip button still held on touchdown must not turn into a wheelie.
+  await roll();
+  await page.evaluate(() => { const r = window.game.rider; Object.assign(r, { state: "air", y: r.y + 60, vx: 9, vy: 0, airTime: 0.3, omega: 0, spun: 0, popped: false }); });
+  await touch("touchStart", back.x, back.y);
+  if (!(await responds(() => window.game.rider.omega > 1))) fail("the held flip never started");
+  // Only now, with the button surely down, set PJ just above the dirt and level with it.
+  await page.evaluate(() => { const g = window.game, r = g.rider, t = g.gen.track; Object.assign(r, { x: 26, y: t.heightAt(26) + 0.05, pitch: t.angleAt(26), vx: 9, vy: -2, omega: 0, spun: 0, flips: 0 }); });
+  if (await responds(() => window.game.rider.state === "riding")) {
+    await sleep(300);
+    if (await page.evaluate(() => window.game.rider.wheelie !== 0)) fail("a flip held through landing became a wheelie");
+  } else fail("the held-flip landing never touched down");
+  await touch("touchEnd");
+  // The held pump thumb dives; a held flip button must not.
+  const fall = async (flip) => {
     // A fresh run each time: PJ may have ridden on and crashed since the last check.
     await page.evaluate(() => {
       const g = window.game;
       g.reset();
       Object.assign(g.rider, { state: "air", y: g.rider.y + 150, vx: 10, vy: 0, airTime: 0.3, popped: true });
     });
-    await touch("touchStart", padAt.x, padAt.y);
-    if (drag) await touch("touchMove", padAt.x - 90, padAt.y);
-    await responds((d) => window.game.rider.pump && Math.abs(window.game.rider.omega) > 1 === d, drag);
+    const at = flip ? back : padAt;
+    await touch("touchStart", at.x, at.y);
+    await responds((f) => (f ? Math.abs(window.game.rider.omega) > 1 : window.game.rider.pump), flip);
     // Timed by the game's own clock, so slow drawing can't spoil it.
     const from = await page.evaluate(() => ({ t: window.game.rider.airTime, vy: window.game.rider.vy }));
     await responds((t) => window.game.rider.airTime > t + 0.3, from.t);
@@ -143,8 +180,8 @@ for (const name of DEVICES) {
     return g;
   };
   const dive = await fall(false), flip = await fall(true);
-  if (!(dive > 13)) fail(`holding still in the air didn't dive (gravity ${dive})`);
-  if (!(flip < 10)) fail(`dragging to flip dived too (gravity ${flip})`);
+  if (!(dive > 13)) fail(`holding the pad in the air didn't dive (gravity ${dive})`);
+  if (!(flip < 10)) fail(`flipping dived too (gravity ${flip})`);
   // The first crash is a snag: PJ tumbles, then rides on with no results screen; restarting mid-tumble is clean.
   await page.evaluate(() => window.game.reset());
   await sleep(700);
@@ -170,6 +207,10 @@ for (const name of DEVICES) {
   await sleep(350);
   await page.screenshot({ path: `smoke-out/mobile-${slug}-highline.png` });
   await page.evaluate(() => { window.game.reset(); });
+  await launch();
+  await sleep(250);
+  await page.screenshot({ path: `smoke-out/mobile-${slug}-air.png` });
+  await page.evaluate(() => window.game.reset());
   await sleep(200);
   const fps = await page.evaluate(
     () =>
@@ -181,7 +222,7 @@ for (const name of DEVICES) {
       }),
   );
   console.log(`${name}: ${fps} fps in the software-rendered emulator`);
-  if (!spun) fail("dragging on the pad never spun PJ in the air");
+  if (!spun) fail("the flip buttons didn't spin PJ both ways");
   if (!grabbed) fail("the Superman grab button never grabbed in the air");
   await page.screenshot({ path: `smoke-out/mobile-${slug}-play.png` });
   // Results: crash, then the buttons must be on screen and SEND IT AGAIN must restart.
