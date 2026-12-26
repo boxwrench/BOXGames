@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Score, comboName, flipPoints, flipName, trickNames } from "./score";
+import { Score, comboName, flipPoints, flipName, trickNames, trickPoints } from "./score";
 import type { SimEvent, Trick } from "../sim/rider";
+import { TRICKS, trickId } from "../sim/tricks";
 import { T } from "../tuning";
 const flip = (n: number, dir: "back" | "front" = "back"): Trick => ({ kind: "flip", dir, n });
-const grab = (g: number, seconds = 0.5, releasedAt = NaN): Trick => ({ kind: "grab", grab: g, seconds, releasedAt });
+const trick = (id: string, seconds: number = T.trickTap, flipped = false): Trick => ({ kind: "trick", id: trickId(id), seconds, flipped });
 const land = (tricks: Trick[], grade: "perfect" | "buttery" | "clean" | "sketchy" = "perfect", apexTime = 0.8): SimEvent => ({ type: "land", grade, tricks, airTime: 1.6, angleError: 0, apexTime });
 test("flip points follow the spec table", () => {
   assert.deepEqual([0, 1, 2, 3, 4].map(flipPoints), [0, 500, 1200, 2000, 3000]);
@@ -12,14 +13,14 @@ test("flip points follow the spec table", () => {
 });
 test("an air adds base x landing to the line, which banks at multiplier x Flow", () => {
   const s = new Score(),
-    res = s.handle(land([flip(1), grab(0, 0.5)]))!;
-  assert.equal(res.base, 500 + 5 * T.grabPointsPerTenth);
+    res = s.handle(land([flip(1), trick("bikefish")]))!;
+  assert.equal(res.base, 500 + T.trickPoints[2]);
   assert.equal(res.multiplier, 2);
   assert.equal(res.name, "Bluegill Backflip");
   assert.equal(s.airPoints, 0, "nothing is safe until it banks");
-  assert.equal(s.line.points, 800 * 1.5);
+  assert.equal(s.line.points, (500 + T.trickPoints[2]) * 1.5);
   s.bank();
-  assert.equal(s.airPoints, 800 * 1.5 * 2 * (1 + 2 * T.flowScore));
+  assert.equal(s.airPoints, (500 + T.trickPoints[2]) * 1.5 * 2 * (1 + 2 * T.flowScore));
 });
 test("a line links jumps, banks after 1.2 s of plain riding, and pumps and wheelies hold it", () => {
   const s = new Score(),
@@ -34,7 +35,7 @@ test("a line links jumps, banks after 1.2 s of plain riding, and pumps and wheel
   plain(1);
   plain(3, 1);
   s.handle({ type: "wheelie", dir: "back", seconds: 3, looped: false });
-  s.handle(land([grab(8)], "clean"));
+  s.handle(land([trick("fishslap")], "clean"));
   assert.deepEqual(s.line.labels, ["Backflip", "Wheelie", "Fish Slap"]);
   assert.deepEqual(paid, []);
   plain(1.3);
@@ -70,8 +71,8 @@ test("a perfect pop adds its bonus to the next landing only", () => {
 test("a sketchy landing halves the whole line; Flow scales what banks", () => {
   const s = new Score();
   s.handle(land([flip(1)], "clean"));
-  s.handle(land([grab(0, 0.5)], "sketchy"));
-  assert.equal(s.line.points, (500 + 300) / 2);
+  s.handle(land([trick("superman")], "sketchy"));
+  assert.equal(s.line.points, (500 + T.trickPoints[0]) / 2);
   const t = new Score();
   t.flow = 4;
   t.handle(land([flip(1)], "clean"));
@@ -106,19 +107,25 @@ test("landing a trick resets the Flow decay clock", () => {
   for (let i = 0; i < 3 * 120; i++) s.tick(1 / 120, true, 0);
   assert.equal(s.flow, 3);
 });
-test("fishing combo names", () => {
-  assert.equal(comboName([grab(0), grab(1), grab(2)], 1), "Full Tackle Box");
-  assert.equal(comboName([flip(3)], 1), "Lunker Loop");
-  assert.equal(comboName([flip(2)], 1), "The Double Hookset");
-  assert.equal(comboName([flip(1, "front"), grab(1)], 1), "Largemouth Tailwhip");
-  assert.equal(comboName([flip(1), grab(0)], 1), "Bluegill Backflip");
-  assert.equal(comboName([grab(2, 0.4, 0.9)], 1), "Catch-and-Release");
-  assert.equal(comboName([grab(2, 0.4, 0.5)], 1), undefined);
-  assert.equal(comboName([flip(1)], 1), undefined);
-  assert.equal(comboName([grab(3), grab(4), grab(5)], 1), "Full Tackle Box", "any trick from each button");
-  assert.equal(comboName([grab(6), grab(7), grab(8)], 1), "Department of Fish & Weird");
-  assert.equal(comboName([flip(1), grab(8)], 1), "Flipped Fillet");
-  assert.deepEqual(trickNames([flip(1), grab(2)]), ["Backflip", "No-Hander"]);
+test("milking a trick pays more the longer it goes, and weird ones pay more to start", () => {
+  const p = (s: number) => trickPoints(0, s);
+  assert.equal(p(0.25), T.trickPoints[0]);
+  assert.ok(p(1.3) - p(0.8) > p(0.8) - p(0.3));
+  assert.ok(trickPoints(trickId("picnic"), 0.3) > trickPoints(trickId("nap"), 0.3));
+});
+test("airs get famous names or freshly made-up ones", () => {
+  assert.equal(comboName([flip(3)]), "Lunker Loop");
+  assert.equal(comboName([flip(2)]), "The Double Hookset");
+  assert.equal(comboName([flip(1)]), undefined);
+  assert.equal(comboName([trick("picnic")]), undefined);
+  assert.equal(comboName([flip(1), trick("fishslap")]), "Flipped Fillet");
+  assert.equal(comboName([flip(1), trick("bikefish")]), "Bluegill Backflip");
+  assert.equal(comboName([trick("taffy"), trick("picnic")]), "Rubbery Picnic");
+  assert.equal(comboName([flip(2), trick("disco"), trick("umbrella", 0.3, true)]), "Double Upside-Down Funky Umbrella");
+  assert.equal(comboName(["wings", "taffy", "limo", "disco", "bath"].map((id) => trick(id))), "Department of Fish & Weird");
+  assert.equal(comboName(["tailwhip", "cancan", "barspin", "nap", "paper", "superman"].map((id) => trick(id))), "Full Tackle Box");
+  assert.deepEqual(trickNames([flip(1), trick("picnic", 0.3, true)]), ["Backflip", "Upside-Down Picnic"]);
+  assert.ok(TRICKS.every((t) => t.name && t.adj && t.noun));
 });
 test("score total is distance plus banked air, and the best air is kept", () => {
   const s = new Score();

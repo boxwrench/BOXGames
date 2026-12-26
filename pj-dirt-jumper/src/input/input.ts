@@ -2,34 +2,34 @@ import { NO_ACTIONS, type Actions } from "../sim/rider";
 const PUMP_KEYS = ["Space", "KeyS"],
   BACK_KEYS = ["ArrowLeft", "KeyA"],
   FRONT_KEYS = ["ArrowRight", "KeyD"],
+  TRICK_KEYS = ["ArrowUp", "ArrowDown", "KeyW", "KeyJ", "KeyK", "KeyL"],
   CAST_KEYS = ["ShiftLeft", "ShiftRight", "KeyC"],
-  GAME_KEYS = [...PUMP_KEYS, ...BACK_KEYS, ...FRONT_KEYS, "ArrowUp", "ArrowDown"];
+  GAME_KEYS = [...PUMP_KEYS, ...BACK_KEYS, ...FRONT_KEYS, ...TRICK_KEYS];
 /**
- * Keyboard: Space pumps/pops, ←/→ flip, ↑ Superman, ↓ Tailwhip, ↑+↓ together No-Hander (both hands off).
- * WASD and J/K/L still work as alternates.
+ * Keyboard: Space pumps/pops, ←/→ flip, ↑ or ↓ does tricks. WASD and J/K/L work too. Fresh taps are counted by Input.
  */
-export function keyActions(keys: ReadonlySet<string>): Actions {
-  const any = (codes: string[]) => codes.some((c) => keys.has(c)),
-    up = keys.has("ArrowUp"),
-    down = keys.has("ArrowDown");
+export function keyActions(keys: ReadonlySet<string>): Held {
+  const any = (codes: string[]) => codes.some((c) => keys.has(c));
   return {
     pump: any(PUMP_KEYS),
     spin: Number(any(FRONT_KEYS)) - Number(any(BACK_KEYS)),
-    grab: [(up && !down) || keys.has("KeyJ"), (down && !up) || keys.has("KeyK"), (up && down) || keys.has("KeyL")],
+    hold: any(TRICK_KEYS),
   };
 }
+/** Buttons held down right now. */
+type Held = Omit<Actions, "tap">;
 interface PadLike {
   buttons: readonly { pressed: boolean }[];
   axes: readonly number[];
 }
-/** Standard-layout gamepad: A pumps, left stick spins, X/Y/B are the three grabs. */
-export function padActions(gp: PadLike | null): Actions | null {
+/** Standard-layout gamepad: A pumps, left stick spins, X, Y or B does tricks. */
+export function padActions(gp: PadLike | null): Held | null {
   if (!gp) return null;
   const x = gp.axes[0] ?? 0;
   return {
     pump: !!gp.buttons[0]?.pressed,
     spin: Math.abs(x) < 0.2 ? 0 : x,
-    grab: [!!gp.buttons[2]?.pressed, !!gp.buttons[3]?.pressed, !!gp.buttons[1]?.pressed],
+    hold: [1, 2, 3].some((b) => gp.buttons[b]?.pressed),
   };
 }
 /** One on-screen button. It can be held by several fingers, and spent so that a held press stops counting until it's lifted. */
@@ -50,23 +50,27 @@ export class Hold {
 }
 /** Two flip buttons → spin; back is negative, and both at once cancel out. */
 export const flipSpin = (back: boolean, front: boolean) => Number(front) - Number(back);
-/** Keyboard, touch (pump pad, flip buttons, grab buttons) and gamepad merged into one Actions per frame. */
+/** Keyboard, touch (pump pad, flip buttons, trick button) and gamepad merged into one Actions per frame. */
 export class Input {
   private keys = new Set<string>();
   private pump = new Hold();
   private flips = [new Hold(), new Hold()];
-  private grabs = [new Hold(), new Hold(), new Hold()];
+  private trick = new Hold();
+  /** Trick presses not yet handed to the sim: fast mashing can fit several between two frames. */
+  private taps = 0;
+  private padTrick = false;
   private cast = false;
   private padCast = false;
-  constructor(win: Window, pad: HTMLElement, flipButtons: HTMLElement[], grabButtons: HTMLElement[], castButton: HTMLElement) {
+  constructor(win: Window, pad: HTMLElement, flipButtons: HTMLElement[], trickButton: HTMLElement, castButton: HTMLElement) {
     castButton.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.cast = true;
     });
-    const wired: [HTMLElement, Hold][] = [[pad, this.pump], ...this.flips.map((h, i): [HTMLElement, Hold] => [flipButtons[i], h]), ...this.grabs.map((h, i): [HTMLElement, Hold] => [grabButtons[i], h])];
+    const wired: [HTMLElement, Hold][] = [[pad, this.pump], ...this.flips.map((h, i): [HTMLElement, Hold] => [flipButtons[i], h]), [trickButton, this.trick]];
     win.addEventListener("keydown", (e) => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
       if (CAST_KEYS.includes(e.code) && !e.repeat) this.cast = true;
+      if (TRICK_KEYS.includes(e.code) && !e.repeat) this.taps++;
       this.keys.add(e.code);
     });
     win.addEventListener("keyup", (e) => this.keys.delete(e.code));
@@ -80,6 +84,7 @@ export class Input {
     for (const [el, hold] of wired) {
       el.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        if (hold === this.trick) this.taps++;
         hold.press(e.pointerId);
         el.setPointerCapture(e.pointerId);
         el.classList.add("down");
@@ -103,13 +108,24 @@ export class Input {
   spendFlips() {
     this.flips.forEach((f) => f.spend());
   }
+  /** Forgets presses made where they meant nothing (on the ground, on the title). */
+  dropTaps() {
+    this.taps = 0;
+  }
+  /** What the player is doing now. Each trick press is handed out once. */
   actions(): Actions {
     const kb = keyActions(this.keys),
       gp = padActions(navigator.getGamepads?.().find((g) => g) ?? null) ?? NO_ACTIONS;
+    if (gp.hold && !this.padTrick) this.taps++;
+    this.padTrick = gp.hold;
+    const tap = this.taps > 0;
+    // One press can wait behind the current one; a longer queue would keep going after the thumb has stopped.
+    this.taps = Math.min(1, Math.max(0, this.taps - 1));
     return {
       pump: this.pump.held || kb.pump || gp.pump,
       spin: kb.spin || flipSpin(this.flips[0].held, this.flips[1].held) || gp.spin,
-      grab: [0, 1, 2].map((i) => kb.grab[i] || this.grabs[i].held || gp.grab[i]) as Actions["grab"],
+      tap,
+      hold: kb.hold || this.trick.held || gp.hold,
     };
   }
 }

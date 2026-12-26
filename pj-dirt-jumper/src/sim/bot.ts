@@ -1,4 +1,4 @@
-import { NO_ACTIONS, airGravity, type Actions, type Rider } from "./rider";
+import { NO_ACTIONS, timeToGround, type Actions, type Rider } from "./rider";
 import type { Track } from "../track/track";
 import { T } from "../tuning";
 /**
@@ -12,10 +12,8 @@ export function botActions(r: Rider, track: Track, popAt: number = T.botPopAt): 
   if (toLip <= T.lipFace) return { ...NO_ACTIONS, pump: popAt < 0 || toLip / Math.max(r.v, 1) > popAt };
   return { ...NO_ACTIONS, pump: track.slopeAt(r.x) < -0.05 && (r.pump ? r.stroke > 0 : r.stroke > 0.3) };
 }
-/** The bot, plus a Superman held early in any air long enough to let go of it well before touchdown. */
+/** The bot, plus steady taps on TRICK in any air, stopping well before touchdown. */
 export function stuntActions(r: Rider, track: Track): Actions {
   if (r.state !== "air") return botActions(r, track);
-  const lift = r.vy + airGravity(r) * r.airTime,
-    hang = (2 * lift) / airGravity(r);
-  return { ...NO_ACTIONS, grab: [r.airTime > 0.1 && r.airTime < Math.min(0.1 + 0.6, hang - 0.7), false, false] };
+  return { ...NO_ACTIONS, tap: r.airTime > 0.1 && (r.trick < 0 || r.trickFor > T.trickTap - 0.02) && timeToGround(r, track) > T.trickStop + 0.1 };
 }

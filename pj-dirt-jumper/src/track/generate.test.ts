@@ -103,18 +103,18 @@ test("a rider who never pops can still get through the backyard", () => {
     assert.ok(r.x >= 390 && r.state !== "bailed", `seed ${seed}: ${r.state} at ${r.x.toFixed(0)} m`);
   }
 });
-test("the stunt autopilot lands Superman grabs without bailing", () => {
-  let grabs = 0;
+test("the stunt autopilot lands its tricks without bailing", () => {
+  let tricks = 0;
   for (let seed = 1; seed <= 20; seed++) {
     const g = new TrackGen(seed),
       r = createRider();
     g.ensure(1300);
     for (let i = 0; i < 400 * T.simHz && r.x < 1000 && (r.state === "riding" || r.state === "air"); i++)
       for (const e of step(r, stuntActions(r, g.track), g.track, 1 / T.simHz))
-        if (e.type === "land") grabs += e.tricks.filter((t) => t.kind === "grab").length;
+        if (e.type === "land") tricks += e.tricks.length;
     assert.notEqual(r.state, "bailed", `seed ${seed}`);
   }
-  assert.ok(grabs > 40, `${grabs} grabs`);
+  assert.ok(tricks > 80, `${tricks} tricks`);
 });
 test("going too fast never lands flat: any extra speed, any pop, still comes down on a slope", () => {
   for (let seed = 1; seed <= 40; seed++) {

@@ -17,7 +17,7 @@ test("dropping resets PJ to riding and counts the distance flown", () => {
   const g = new TrackGen(5);
   g.ensure(2000);
   const r = createRider();
-  Object.assign(r, { x: 300, distance: 298, state: "air", spun: 3, flips: 1, grab: 0 });
+  Object.assign(r, { x: 300, distance: 298, state: "air", spun: 3, flips: 1, trick: 0 });
   const x = dropPoint(g.track, r.x, T.rocketMeters);
   dropRider(r, g.track, x);
   assert.equal(r.state, "riding");
@@ -25,7 +25,7 @@ test("dropping resets PJ to riding and counts the distance flown", () => {
   assert.equal(r.y, g.track.heightAt(x));
   assert.equal(r.distance, 298 + (x - 300));
   assert.equal(r.flips, 0);
-  assert.equal(r.grab, -1);
+  assert.equal(r.trick, -1);
 });
 test("every drop is rideable: the reference rider carries on without bailing", () => {
   let fails = 0;

@@ -1,5 +1,5 @@
 // Emulated-phone checks with real touch events: node scripts/mobile.mjs. Needs the dev server running.
-// For each device: title fits and taps start; the pump pad, flip buttons and grab buttons respond to touch; HUD
+// For each device: title fits and taps start; the pump pad, flip buttons and TRICK button respond to touch; HUD
 // controls stay on screen without overlapping; the results screen's buttons work; no page errors.
 import { chromium, devices } from "playwright-core";
 import { readdirSync, mkdirSync } from "node:fs";
@@ -56,7 +56,7 @@ for (const name of DEVICES) {
   });
   // Any leftover hyperspace (e.g. a rocket from the title's demo ride) must be gone once the run starts.
   if (await page.evaluate(() => getComputedStyle(document.querySelector(".warp")).opacity !== "0" || document.querySelector("canvas").style.filter !== "")) fail("hyperspace effect still on after starting a run");
-  // HUD: every control on screen, pad circle and grab buttons don't overlap each other or the stats.
+  // HUD: every control on screen, pad circle and trick button don't overlap each other or the stats.
   const rects = await page.evaluate(() =>
     Object.fromEntries(
       [
@@ -64,7 +64,7 @@ for (const name of DEVICES) {
         ["score", ".topright"],
         ["flow", ".flow"],
         ["pad", ".pad i"],
-        ["grabs", ".grabs"],
+        ["trick", ".tricks"],
         ["flips", ".flips"],
         ["tip", ".tip"],
         ["song", ".nowplaying"],
@@ -77,16 +77,16 @@ for (const name of DEVICES) {
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   for (const [k, r] of Object.entries(rects)) if (r.w && (r.x < -1 || r.y < -1 || r.x + r.w > vp.width + 1 || r.y + r.h > vp.height + 1)) fail(`${k} off screen ${JSON.stringify(r)}`);
   for (const [a, b] of [
-    ["pad", "grabs"],
+    ["pad", "trick"],
     ["pad", "flips"],
-    ["flips", "grabs"],
+    ["flips", "trick"],
     ["flips", "flow"],
     ["flips", "stats"],
     ["flips", "tip"],
     ["flips", "song"],
     ["stats", "score"],
     ["tip", "score"],
-    ["flow", "grabs"],
+    ["flow", "trick"],
     ["tip", "stats"],
     ["tip", "flow"],
     ["tip", "song"],
@@ -94,7 +94,7 @@ for (const name of DEVICES) {
     if (rects[a].w && rects[b].w && overlap(rects[a], rects[b])) fail(`${a} overlaps ${b}`);
   // Waits for the game to respond (up to 4 s), however slowly the emulator draws.
   const responds = (check, arg = null) => page.waitForFunction(check, arg, { timeout: 4000 }).then(() => true, () => false);
-  // Touch: hold the pad to pump (preload charges), let go; hold a flip button while airborne to spin; hold a grab button.
+  // Touch: hold the pad to pump (preload charges), let go; hold a flip button while airborne to spin; mash TRICK.
   const padAt = { x: vp.width * 0.25, y: vp.height * 0.6 };
   await touch("touchStart", padAt.x, padAt.y);
   await responds(() => window.game.rider.pump || window.game.rider.state !== "riding");
@@ -104,7 +104,7 @@ for (const name of DEVICES) {
   // Air controls, tested from a fresh launch each time so the (slow, software-rendered) emulator's timing can't miss them.
   const launch = () => page.evaluate(() => {
     const r = window.game.rider;
-    Object.assign(r, { state: "air", y: r.y + 3, vx: 10, vy: 9, airTime: 0, omega: 0, spun: 0, flips: 0, grab: -1, grabBlend: 0, popped: true });
+    Object.assign(r, { state: "air", y: r.y + 3, vx: 10, vy: 9, airTime: 0, omega: 0, spun: 0, flips: 0, trick: -1, trickBlend: 0, airTricks: [], popped: true });
   });
   const back = await center("[data-flip]"),
     front = await center("[data-flip]:nth-child(2)");
@@ -124,20 +124,24 @@ for (const name of DEVICES) {
   if (await page.evaluate(() => window.game.hud.lean !== 0)) fail("swiping the pump pad still flips");
   await touch("touchEnd");
   await launch();
-  const g = await center("[data-grab]");
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: g.x, y: g.y, id: 2 }] });
-  const grabbed = await responds(() => window.game.rider.grab === 0);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  // Two thumbs: holding a flip button as a fish button goes down picks the other six tricks, and the labels say so.
-  for (const [b, want, label] of [[back, 3, "Can-Can"], [front, 6, "Belly Flop"]]) {
-    await launch();
-    await touch("touchStart", b.x, b.y);
-    if (!(await responds((l) => document.querySelector("[data-grab] b").textContent === l, label))) fail(`fish button never said ${label}`);
-    await launch();
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x, y: b.y, id: 1 }, { x: g.x, y: g.y, id: 2 }] });
-    if (!(await responds((id) => window.game.rider.grab === id, want))) fail(`flip button + fish didn't do ${label}`);
-    await touch("touchEnd");
-  }
+  const g = await center("[data-trick]");
+  if (g.width < 90) fail(`trick button too small ${g.width}`);
+  const tapTrick = async () => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: g.x, y: g.y, id: 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  // Taps shorter than a frame still count, and mashing moves on to new tricks.
+  await tapTrick();
+  const tricked = await responds(() => window.game.rider.airTricks.length === 1);
+  await launch();
+  for (let i = 0; i < 6; i++) await tapTrick();
+  if (!(await responds(() => new Set(window.game.rider.airTricks.map((t) => t.id)).size >= 2))) fail("mashing didn't move on to another trick");
+  // Two thumbs: flipping and tricks at once.
+  const b = back;
+  await launch();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x, y: b.y, id: 1 }, { x: g.x, y: g.y, id: 2 }] });
+  if (!(await responds(() => window.game.rider.trick >= 0 && window.game.rider.omega > 1))) fail("flip and trick buttons don't work together");
+  await touch("touchEnd");
   // The cast: next to a target the button appears, clear of everything else; without Flow it does nothing, with it PJ is thrown.
   const aim = (flow) => page.evaluate((flow) => {
     const g = window.game;
@@ -150,7 +154,7 @@ for (const name of DEVICES) {
   }, flow);
   await aim(5);
   if (!(await responds(() => document.querySelector(".cast.show")))) fail("no cast button beside a target");
-  const cast = await page.evaluate(() => Object.fromEntries([".cast", ".pad i", ".grabs", ".flips", ".flow", ".stats", ".topright"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { x: r.x, y: r.y, w: r.width, h: r.height }]; })));
+  const cast = await page.evaluate(() => Object.fromEntries([".cast", ".pad i", ".tricks", ".flips", ".flow", ".stats", ".topright"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, { x: r.x, y: r.y, w: r.width, h: r.height }]; })));
   for (const [s, r] of Object.entries(cast)) if (s !== ".cast" && overlap(cast[".cast"], r)) fail(`cast button overlaps ${s}`);
   if (cast[".cast"].w < 64 || cast[".cast"].x < 0 || cast[".cast"].x + cast[".cast"].w > vp.width) fail(`cast button small or off screen ${JSON.stringify(cast[".cast"])}`);
   await page.screenshot({ path: `smoke-out/mobile-${slug}-cast.png` });
@@ -249,7 +253,7 @@ for (const name of DEVICES) {
   );
   console.log(`${name}: ${fps} fps in the software-rendered emulator`);
   if (!spun) fail("the flip buttons didn't spin PJ both ways");
-  if (!grabbed) fail("the Superman grab button never grabbed in the air");
+  if (!tricked) fail("the TRICK button never did a trick in the air");
   await page.screenshot({ path: `smoke-out/mobile-${slug}-play.png` });
   // Results: crash, then the buttons must be on screen and SEND IT AGAIN must restart.
   const before = await page.evaluate(() => ({ state: window.game.rider.state, ended: window.game.ended }));

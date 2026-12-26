@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { COMBO_LINES, LINES, Lines, landKey, type LineKey } from "./lines";
+import { trickId } from "./sim/tricks";
 import { comboName } from "./score/score";
 const CLEAN = (line: string) => !/\b(damn|hell|crap|sh[i1]t|f[u*]ck|ass|bitch)\b/i.test(line);
 test("every line key has plenty of clean lines", () => {
@@ -33,17 +34,14 @@ test("templates fill in", () => {
 });
 test("every named combo has its own headlines", () => {
   const flip = (n: number, dir: "back" | "front" = "back") => ({ kind: "flip" as const, dir, n }),
-    grab = (g: number, releasedAt = NaN) => ({ kind: "grab" as const, grab: g, seconds: 0.5, releasedAt });
+    trick = (id: string) => ({ kind: "trick" as const, id: trickId(id), seconds: 0.3, flipped: false });
   const names = [
-    comboName([grab(0), grab(1), grab(2)], 1),
-    comboName([flip(3)], 1),
-    comboName([flip(2)], 1),
-    comboName([flip(1), grab(1)], 1),
-    comboName([flip(1), grab(0)], 1),
-    comboName([grab(2, 1)], 1),
-    ...[[6, 7, 8], [6, 8], [7, 4], [3, 5]].map((ids) => comboName(ids.map((g) => grab(g)), 1)),
-    ...[3, 4, 5, 6, 7, 8].map((g) => comboName([flip(1), grab(g)], 1)),
-    comboName([flip(2), grab(8)], 1),
+    comboName(["tailwhip", "cancan", "barspin", "nap", "paper", "superman"].map(trick)),
+    comboName(["wings", "taffy", "limo", "disco", "bath"].map(trick)),
+    comboName([flip(3)]),
+    comboName([flip(2)]),
+    comboName([flip(2), trick("fishslap")]),
+    ...["fishslap", "propeller", "bellyflop", "bikefish"].map((id) => comboName([flip(1), trick(id)])),
   ];
   for (const name of names) {
     assert.ok(name && COMBO_LINES[name]?.length >= 3, `${name} needs headlines`);

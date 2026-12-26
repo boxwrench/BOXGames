@@ -4,6 +4,7 @@ import { createRider, step, NO_ACTIONS, type Actions, type Rider, type SimEvent 
 import { TrackGen } from "../track/generate";
 import { botActions } from "./bot";
 import { Track } from "../track/track";
+import { TRICKS, pickTrick, trickId, type Moment } from "./tricks";
 import { T } from "../tuning";
 const dt = 1 / T.simHz,
   TAU = Math.PI * 2,
@@ -107,12 +108,69 @@ test("a slightly short rotation still counts as a flip", () => {
   assert.equal(r.flips, 1);
   assert.equal(events[0]?.type, "flip");
 });
-test("a held grab locks rotation and banks time once fully in", () => {
-  const t = line(0),
-    r = flying(t, { y: 100, vx: 5, pitch: 0.3 });
-  run(r, t, () => ({ spin: -1, pump: false, grab: [true, false, false] }), 0.5);
-  assert.equal(r.pitch, 0.3);
-  assert.ok(Math.abs(r.grabTime[3] - (0.5 - T.grabBlend)) < 0.02);
+test("a tap shows one trick and puts it away by itself; holding keeps it going", () => {
+  const go = (hold: boolean) => {
+    const r = flying(line(0), { y: 100, vx: 5 });
+    run(r, line(0), (r) => ({ ...NO_ACTIONS, tap: !r.airTricks.length, hold }), 1);
+    return r;
+  };
+  const tapped = go(false),
+    held = go(true);
+  assert.equal(tapped.airTricks.length, 1);
+  assert.equal(tapped.trick, -1);
+  assert.equal(tapped.trickBlend, 0);
+  assert.ok(Math.abs(tapped.airTricks[0].seconds - T.trickTap) < 0.02);
+  assert.ok(held.trick >= 0 && held.airTricks[0].seconds > 0.95);
+});
+test("mashing gives a new trick each time, stranger as it goes, no faster than they can be seen", () => {
+  const r = flying(line(0), { y: 100, vx: 5, vy: 6 }),
+    events = run(r, line(0), (r) => ({ ...NO_ACTIONS, tap: true }), 1.5),
+    ids = r.airTricks.map((k) => k.id);
+  assert.equal(new Set(ids).size, ids.length, "no repeats");
+  assert.ok(ids.length >= 6 && ids.length <= 1.5 / T.trickGap + 1, `${ids.length}`);
+  assert.deepEqual(ids.slice(0, 3).map((i) => TRICKS[i].weird), [0, 1, 2]);
+  assert.equal(events.filter((e) => e.type === "trick").length, ids.length);
+});
+test("tricks and flips happen together", () => {
+  const r = flying(line(0), { y: 100, vx: 5 });
+  run(r, line(0), () => ({ ...NO_ACTIONS, tap: true, spin: -1 }), 1.2);
+  assert.ok(r.flips >= 1);
+  assert.ok(r.airTricks.some((k) => k.flipped));
+  assert.ok(r.airTricks.some((k) => TRICKS[k.id].id === "pinwheel"), "flipping brings out its own trick");
+});
+const moment = (m: Partial<Moment> = {}): Moment => ({ phase: "top", hang: 2, flipping: false, lake: false, place: "trail", level: 2, ...m });
+test("special places have their own tricks, and those stay there", () => {
+  const own: [Partial<Moment>, string[]][] = [
+    [{ lake: true }, ["mermaid", "jellyfish"]],
+    [{ place: "trout" }, ["trophy"]],
+    [{ place: "hook" }, ["bait"]],
+    [{ place: "rocket" }, ["figurehead"]],
+  ];
+  for (const [m, ids] of own) assert.ok(ids.includes(TRICKS[pickTrick(moment(m), [], -1, 0.3)].id));
+  const used: number[] = [];
+  for (let i = 0; i < 400; i++) {
+    const id = pickTrick(moment({ phase: (["up", "top", "down"] as const)[i % 3] }), used, -1, (i * 0.37) % 1);
+    used[id] = (used[id] ?? 0) + 1;
+    assert.equal(TRICKS[id].only, undefined);
+    assert.equal(TRICKS[id].flipping, undefined);
+  }
+  for (const t of TRICKS) if (!t.only && !t.flipping) assert.ok(used[trickId(t.id)] > 0, `${t.name} never comes up`);
+});
+test("runs don't open alike: the same jump brings different tricks each time", () => {
+  const openings = Array.from({ length: 200 }, (_, n) => {
+    const r = Object.assign(flying(line(0), { y: 100, vx: 5, vy: 6 }), { rolls: n * 37 });
+    run(r, line(0), () => ({ ...NO_ACTIONS, tap: true }), 1);
+    return r.airTricks.slice(0, 4).map((k) => k.id).join();
+  });
+  assert.ok(new Set(openings).size > 120, `${new Set(openings).size} different openings in 200`);
+});
+test("something always fits, however small the hop", () => {
+  for (const phase of ["up", "top", "down"] as const)
+    for (const level of [0, 1, 2])
+      for (let last = -1; last < TRICKS.length; last++) {
+        const t = TRICKS[pickTrick(moment({ phase, level, hang: 0.4 }), [], last, 0.5)];
+        assert.ok(t.weird <= level && !t.only && t !== TRICKS[last]);
+      }
 });
 test("with no input the bike eases toward its flight path", () => {
   const t = line(0),
@@ -149,18 +207,18 @@ test("bails: sideways, huck to flat, casing an upslope", () => {
   assert.deepEqual(touchdown(0.3, 0, { vx: 8, vy: -19, pitch: up }).bail, { type: "bail", reason: "cased" });
   assert.equal(touchdown(0, 0, { vx: 8, vy: -20 }).r.state, "bailed");
 });
-test("forgiving: a hard-ish flat landing or one still mid-grab is only sketchy", () => {
+test("forgiving: a hard-ish flat landing or one still mid-trick is only sketchy", () => {
   assert.equal(touchdown(0, 0, { vx: 8, vy: -14 }).r.state, "riding");
-  const grabbing = touchdown(-0.5, 0, { grabBlend: 0.5 }, { ...NO_ACTIONS, grab: [true, false, false] });
-  assert.equal(grabbing.bail, undefined);
-  assert.equal((grabbing.land as { grade: string } | undefined)?.grade, "sketchy");
-  assert.equal(grabbing.r.grabBlend, 0);
+  const midTrick = touchdown(-0.5, 0, { trick: 1, trickBlend: 0.5, airTricks: [{ id: 1, seconds: 0.1, flipped: false }] }, { ...NO_ACTIONS, hold: true });
+  assert.equal(midTrick.bail, undefined);
+  assert.equal((midTrick.land as { grade: string } | undefined)?.grade, "sketchy");
+  assert.equal(midTrick.r.trickBlend, 0);
 });
 test("landing reports the air's tricks", () => {
-  const { land } = touchdown(-0.5, 0, { flips: 1, spun: TAU, grabTime: [0.5, 0, 0.1, 0, 0, 0, 0, 0, 0] });
+  const { land } = touchdown(-0.5, 0, { flips: 1, spun: TAU, airTricks: [{ id: 0, seconds: 0.5, flipped: true }, { id: 2, seconds: 0.1, flipped: false }] });
   assert.deepEqual(land && land.type === "land" && land.tricks, [
     { kind: "flip", dir: "back", n: 1 },
-    { kind: "grab", grab: 0, seconds: 0.5, releasedAt: NaN },
+    { kind: "trick", id: 0, seconds: 0.5, flipped: true },
   ]);
 });
 test("landing any trick kicks in a little extra speed", () => {
@@ -183,35 +241,9 @@ test("a touch flip holds the pad too, and must not dive", () => {
   run(r, t, () => ({ ...NO_ACTIONS, pump: true, spin: -1 }), 0.6);
   assert.ok(Math.abs(r.vy + T.airGravity * 0.6) < 0.1, `vy ${r.vy}`);
 });
-test("landing reports apex time and when each grab was let go", () => {
-  const t = line(0),
-    r = flying(t, { vx: 10, vy: 5 }),
-    events = run(r, t, (r) => ({ ...NO_ACTIONS, grab: [false, false, r.airTime < 0.45] }), 3, (r) => r.state !== "air"),
-    land = events.find((e) => e.type === "land");
-  assert.ok(land && land.type === "land");
-  assert.ok(Math.abs(land.apexTime - 5 / T.airGravity) < 0.02, `apex ${land.apexTime}`);
-  const nh = land.tricks.find((k) => k.kind === "grab" && k.grab === 2);
-  assert.ok(nh && nh.kind === "grab" && Math.abs(nh.releasedAt - 0.45) < 0.02);
-});
-test("the direction held as a grab starts picks one of nine tricks, and later changes don't", () => {
-  const t = line(0),
-    pick = (button: number, spin: number) => {
-      const r = flying(t, { y: 100, vx: 5 }),
-        grab = [0, 1, 2].map((i) => i === button) as Actions["grab"];
-      run(r, t, () => ({ pump: false, spin, grab }), 0.1);
-      const first = r.grab;
-      run(r, t, () => ({ pump: false, spin: -spin || 1, grab }), 0.3);
-      assert.equal(r.grab, first);
-      return first;
-    };
-  assert.deepEqual([0, -1, 1].flatMap((spin) => [0, 1, 2].map((b) => pick(b, spin))), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-});
-test("two grabs in one air without letting go in between both count", () => {
-  const t = line(0),
-    r = flying(t, { vx: 10, vy: 8 }),
-    events = run(r, t, (r) => ({ ...NO_ACTIONS, grab: [r.airTime < 0.6, r.airTime >= 0.6 && r.airTime < 1.1, false] }), 4, (r) => r.state !== "air"),
-    land = events.find((e) => e.type === "land");
-  assert.deepEqual(land?.type === "land" && land.tricks.map((k) => k.kind === "grab" && k.grab), [0, 1]);
+test("landing reports the apex time", () => {
+  const land = run(flying(line(0), { vx: 10, vy: 5 }), line(0), () => NO_ACTIONS, 3).find((e) => e.type === "land");
+  assert.ok(land?.type === "land" && Math.abs(land.apexTime - 5 / T.airGravity) < 0.02);
 });
 test("light gravity hangs PJ in the air longer and still brings them down on the ramp", () => {
   const ride = (gravity: number) => {

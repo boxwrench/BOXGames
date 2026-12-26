@@ -1,10 +1,9 @@
 import type { Rider } from "../sim/rider";
 import type { AirScore } from "../score/score";
-import { GRAB_NAMES, flipName, type Score } from "../score/score";
+import { flipName, trickName, type Score } from "../score/score";
 import { T } from "../tuning";
 import { Warp } from "./warp";
 const $ = (root: HTMLElement, sel: string) => root.querySelector<HTMLElement>(sel)!;
-const GRAB_ICONS = ["🐟", "🎣", "🐠"];
 const FLIPS = [
   { name: "Backflip or wheelie", icon: "↺", key: "←", air: "BACK", ground: "WHEELIE" },
   { name: "Front flip or nose wheelie", icon: "↻", key: "→", air: "FRONT", ground: "NOSE" },
@@ -27,7 +26,7 @@ export class Hud {
   readonly el = document.createElement("div");
   readonly pad: HTMLElement;
   readonly flipButtons: HTMLElement[];
-  readonly grabButtons: HTMLElement[];
+  readonly trickButton: HTMLElement;
   readonly castButton: HTMLElement;
   onRestart = () => {};
   onMute = () => {};
@@ -60,13 +59,13 @@ export class Hud {
       <div class="bluegill" data-bluegill><p></p></div>
       <div class="wade" data-wade><img alt="Jeremy Wade on a mountain bike"><blockquote><small>A WORD FROM JEREMY WADE</small><p></p><cite></cite></blockquote></div>
       <svg class="bolt" data-bolt viewBox="0 0 100 100" preserveAspectRatio="none"><polyline /></svg>
-      <div class="feed" data-feed><span></span><b></b><i></i></div>
+      <div class="feed" data-feed><span></span><em></em><b></b><i></i></div>
       <div class="pad" data-pad aria-label="Hold to pump, or to dive in the air"><i data-stroke><span>HOLD · PUMP<br>AIR · DIVE</span></i></div>
       <div class="flips">${FLIPS.map((f) => `<button data-flip aria-label="${f.name}"><span>${f.icon}</span><b>${f.air}</b><kbd>${f.key}</kbd></button>`).join("")}</div>
-      <div class="grabs">${GRAB_NAMES.slice(0, 3).map((n, i) => `<button data-grab aria-label="${n}"><span>${GRAB_ICONS[i]}</span><b>${n}</b><kbd>${["↑", "↓", "↑↓"][i]}</kbd></button>`).join("")}</div>
+      <button class="tricks" data-trick aria-label="Trick"><span>🐟</span><b>TRICK!</b><kbd>↑</kbd></button>
       <button class="cast" data-cast aria-label="Cast"><span>🪝</span><b>CAST!</b><small></small><kbd>SHIFT</kbd></button>
       <div class="reticle" data-reticle><i></i></div>
-      <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grab</span><span class="touch">Push down slopes · let go on the lip to <b>pop</b><br>In the air: ↺ ↻ flip · 🐟🎣🐠 grab</span></p>
+      <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · mash <kbd>↑</kbd> for tricks</span><span class="touch">Push down slopes · let go on the lip to <b>pop</b><br>In the air: ↺ ↻ flip · mash 🐟 for tricks</span></p>
       <p class="warn" data-warn>PUMP IT, PJ!</p>
       <div class="callout" data-callout><b></b><span></span><em></em></div>
       <div class="banner" data-banner></div>
@@ -77,8 +76,8 @@ export class Hud {
         <button class="go" data-start>SEND IT ▶</button>
         <p class="t-best" data-t-best></p>
         <div class="t-controls">
-          <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↑↓</kbd> grabs · add <kbd>←</kbd> or <kbd>→</kbd> for six more</span><span class="kb">Tap <kbd>←</kbd> while riding to hold a wheelie · mix tricks for big lines</span>
-          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Fish to grab · hold ↺ or ↻ + fish = more tricks</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span><span class="touch">🪝 appears near things to hook: cast for a second air</span><span class="kb"><kbd>Shift</kbd> casts at things in reach for a second air (costs 2 Flow)</span>
+          <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb">Mash <kbd>↑</kbd> in the air for tricks, hold it to milk one · stop before you land!</span><span class="kb">Tap <kbd>←</kbd> while riding to hold a wheelie · mix tricks for big lines</span>
+          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Mash TRICK in the air, hold to milk one · stop before you land!</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span><span class="touch">🪝 appears near things to hook: cast for a second air</span><span class="kb"><kbd>Shift</kbd> casts at things in reach for a second air (costs 2 Flow)</span>
         </div>
         <button class="install hidden" data-install>📲 Install on this device</button>
         <p class="install-hint hidden" data-install-hint>📲 To install: tap <b>Share</b>, then <b>Add to Home Screen</b></p>
@@ -103,7 +102,7 @@ export class Hud {
     parent.append(this.el);
     this.pad = $(this.el, "[data-pad]");
     this.flipButtons = [...this.el.querySelectorAll<HTMLElement>("[data-flip]")];
-    this.grabButtons = [...this.el.querySelectorAll<HTMLElement>("[data-grab]")];
+    this.trickButton = $(this.el, "[data-trick]");
     this.castButton = $(this.el, "[data-cast]");
     $(this.el, "[data-again]").onclick = () => this.onRestart();
     $(this.el, "[data-mute]").onclick = () => this.onMute();
@@ -132,34 +131,48 @@ export class Hud {
       { line } = score;
     if (r.state === "air") {
       if (r.flips) live.push(flipName(r.flips > 0 ? "back" : "front", Math.abs(r.flips)));
-      r.grabTime.forEach((t, i) => {
-        if (t > 0.1 || r.grab === i) live.push(GRAB_NAMES[i]);
-      });
+      live.push(...r.airTricks.map(trickName));
     } else if (r.wheelie) live.push(`${r.wheelie > 0 ? "Wheelie" : "Nose Wheelie"} ${r.wheelieTime.toFixed(1)}s`);
     const all = [...line.labels, ...live],
       // Narrow screens fit two; the newest must never be the one cut off.
       shown = all.slice(innerWidth < 500 ? -2 : -3),
+      // What PJ is doing this very moment gets the big letters.
+      star = r.state === "air" && r.airTricks.length ? shown.pop()! : "",
       feed = $(this.el, "[data-feed]"),
-      key = `${all.length}|${shown.join()}|${Math.round(line.points)}|${line.multiplier}`;
+      key = `${all.length}|${star}|${shown.join()}|${Math.round(line.points)}|${line.multiplier}`;
     feed.style.setProperty("--k", r.state === "air" || r.wheelie ? "1" : (line.left / T.lineCarry).toFixed(3));
     feed.classList.toggle("quiet", performance.now() < this.quietUntil);
     this.el.classList.toggle("omened", performance.now() < this.quietUntil);
-    this.labelGrabs(r);
     this.labelFlips(r);
     if (key === this.feedText) return;
     this.feedText = key;
     feed.classList.toggle("show", all.length > 0);
     if (!all.length) return;
-    feed.querySelector("span")!.textContent = (all.length > shown.length ? `+${all.length - shown.length} · ` : "") + shown.join(" + ").toUpperCase();
+    feed.querySelector("span")!.textContent = (all.length > shown.length + (star ? 1 : 0) ? `+${all.length - shown.length - (star ? 1 : 0)} · ` : "") + shown.join(" + ").toUpperCase();
+    const big = feed.querySelector("em")!;
+    if (big.textContent !== star) {
+      big.textContent = star;
+      big.classList.remove("go");
+      void big.offsetWidth;
+      big.classList.add("go");
+    }
     feed.querySelector("b")!.textContent = line.active ? `${fmt(line.points)} × ${line.multiplier}` : "";
   }
-  private grabSet = 0;
-  /** The buttons show the trick they'd do right now, so holding a flip button reveals all nine. */
-  private labelGrabs(r: Rider) {
-    const set = r.state === "air" ? (this.lean < -T.diveSpin ? 1 : this.lean > T.diveSpin ? 2 : 0) : 0;
-    if (set === this.grabSet) return;
-    this.grabSet = set;
-    this.grabButtons.forEach((b, i) => (b.querySelector("b")!.textContent = GRAB_NAMES[i + 3 * set]));
+  /** The button jumps with every trick, hotter the stranger things are getting (0…2). */
+  tricked(weird: number) {
+    this.trickButton.dataset.weird = String(weird);
+    this.trickButton.classList.remove("hit");
+    void this.trickButton.offsetWidth;
+    this.trickButton.classList.add("hit");
+  }
+  private stopping = false;
+  /** Just before touchdown the button says to stop mashing. */
+  landSoon(on: boolean) {
+    if (on === this.stopping) return;
+    this.stopping = on;
+    this.trickButton.classList.toggle("stop", on);
+    this.trickButton.querySelector("span")!.textContent = on ? "✋" : "🐟";
+    this.trickButton.querySelector("b")!.textContent = on ? "LAND!" : "TRICK!";
   }
   private flipsInAir = true;
   /** In the air these flip; on the ground the same buttons wheelie. */

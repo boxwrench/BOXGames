@@ -112,6 +112,12 @@ arrives lined up, and PJ rides away at the trail's own pace. The hook is free to
 now comes at 1,000 m, before the fish rain, so more runs meet a playable omen. `?omen=giantHook` (or `landTrout`,
 `lakeSky`) summons one every 25 s to try it.
 
+**One TRICK button (2026-12-26), replacing the nine fixed grabs.** Three buttons times three directions was a list to
+memorise and kept tricks realistic. Now one button is mashed and the game picks by context and strangeness (0 to 2: taps
+this air, plus depth and being on fire). Taps show 0.3 s, holding milks one trick for growing points, flips carry on
+underneath, and touching down mid-trick is still sketchy, so knowing when to stop is the skill (the button turns to
+LAND! 0.5 s out). Robots check it: careful mashing beats mashing into the ground.
+
 ## 6. Checks
 
 Automated, on many seeds, with robot riders that include Flow, scoring and snags:

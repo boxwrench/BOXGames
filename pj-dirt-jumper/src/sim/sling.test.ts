@@ -30,7 +30,7 @@ const start = (seed: number, to = 5200) => {
   r.y = g.track.heightAt(r.x);
   return { g, r };
 };
-test("every cast on every trail lands clean, even holding the dive or grabbing on the way", () => {
+test("every cast on every trail lands clean, even holding the dive or doing tricks on the way", () => {
   let casts = 0,
     seen = 0,
     none = 0,

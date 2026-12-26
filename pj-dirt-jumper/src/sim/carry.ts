@@ -27,6 +27,8 @@ export interface Carrier {
 /** Hands PJ from the physics to a carrier and back. One carrier at a time; distance keeps counting on the way. */
 export class Carry {
   warp = 0;
+  /** PJ has let go and is falling back to the trail: no more tricks. */
+  dropping = false;
   private by?: Carrier;
   private from = { x: 0, distance: 0 };
   get active() {
@@ -39,6 +41,7 @@ export class Carry {
   take(by: Carrier, r: Rider) {
     if (this.by || (r.state !== "air" && r.state !== "riding")) return false;
     this.by = by;
+    this.dropping = false;
     this.from = { x: r.x, distance: r.distance };
     return true;
   }
@@ -60,7 +63,9 @@ export class Carry {
       this.by = undefined;
       this.warp = 0;
       if (by.release) {
-        Object.assign(r, { ...freshAir(), gravity: by.release.gravity });
+        // Whatever PJ did on the way up still counts.
+        const { airTricks } = r;
+        Object.assign(r, { ...freshAir(), airTricks, place: "hook", gravity: by.release.gravity });
         sling(r, by.release.arc);
         return "released";
       }
@@ -69,8 +74,9 @@ export class Carry {
     }
     const started = pose.warp > 0 && this.warp === 0;
     this.warp = pose.warp;
+    this.dropping = pose.dropping;
     Object.assign(r, { x: pose.x, y: pose.y, pitch: pose.pitch, vx: Math.min(pose.speed, 60), vy: 0, distance: this.from.distance + (pose.x - this.from.x) });
-    if (pose.dropping) Object.assign(r, { grab: -1, grabBlend: Math.max(0, r.grabBlend - dt * 4) });
+    if (pose.dropping) Object.assign(r, { trick: -1, queued: false, trickBlend: Math.max(0, r.trickBlend - dt * 4) });
     return started ? "warp" : undefined;
   }
 }

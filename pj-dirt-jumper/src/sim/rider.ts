@@ -1,19 +1,20 @@
 import type { Deck, Jump, Track } from "../track/track";
 import { T } from "../tuning";
 import { sling, slingArc } from "./sling";
+import { showTricks, type AirTrick, type Place, type Showing } from "./tricks";
 export interface Actions {
   pump: boolean;
   /** −1 = backflip direction (←), +1 = frontflip (→). */
   spin: number;
-  grab: [boolean, boolean, boolean];
+  /** The TRICK button: a fresh press this step, and whether it's still down. */
+  tap: boolean;
+  hold: boolean;
 }
-export const NO_ACTIONS: Actions = { pump: false, spin: 0, grab: [false, false, false] };
-/** Three buttons × three directions. */
-export const GRABS = 9;
+export const NO_ACTIONS: Actions = { pump: false, spin: 0, tap: false, hold: false };
 export type RiderState = "riding" | "air" | "bailed" | "stalled";
 export type Grade = "perfect" | "buttery" | "clean" | "sketchy";
 export type BailReason = "cased" | "huck" | "sideways";
-export type Trick = { kind: "flip"; dir: "back" | "front"; n: number } | { kind: "grab"; grab: number; seconds: number; releasedAt: number };
+export type Trick = { kind: "flip"; dir: "back" | "front"; n: number } | { kind: "trick"; id: number; seconds: number; flipped: boolean };
 export type SimEvent =
   | { type: "stalled" }
   | { type: "pump"; gain: number }
@@ -23,10 +24,12 @@ export type SimEvent =
   | { type: "wheelie"; dir: "back" | "front"; seconds: number; looped: boolean }
   | { type: "pop"; perfect: boolean }
   | { type: "takeoff"; speed: number }
+  /** The button swapped in another trick; `nth` in this air, from 1. */
+  | { type: "trick"; id: number; nth: number; flipped: boolean }
   | { type: "flip"; dir: "back" | "front"; total: number }
   | { type: "land"; grade: Grade; tricks: Trick[]; airTime: number; angleError: number; apexTime: number }
   | { type: "bail"; reason: BailReason };
-export interface Rider {
+export interface Rider extends Showing {
   /** Position, metres. On the ground y follows the trail. */
   x: number;
   y: number;
@@ -70,12 +73,9 @@ export interface Rider {
   wheelie: number;
   tilt: number;
   wheelieTime: number;
-  /** Grab currently held (−1 none) and its pose blend 0…1. Id = button + 3 × variant (0 alone, 1 back, 2 forward). */
-  grab: number;
-  grabBlend: number;
-  grabTime: number[];
-  /** Air time at which each grab was last let go (NaN = not this air). */
-  grabRelease: number[];
+  /** Where this air came from, and how strange the run has become (0…2, set by the game). */
+  place: Place;
+  strange: number;
   /** Air time of the top of the arc (NaN until reached). */
   apexTime: number;
   airTime: number;
@@ -86,10 +86,12 @@ export const freshAir = () => ({
   omega: 0,
   spun: 0,
   flips: 0,
-  grab: -1,
-  grabBlend: 0,
-  grabTime: Array<number>(GRABS).fill(0),
-  grabRelease: Array<number>(GRABS).fill(NaN),
+  trick: -1,
+  trickBlend: 0,
+  trickFor: 0,
+  queued: false,
+  airTricks: [] as Showing["airTricks"],
+  place: "trail" as Place,
   wheelie: 0,
   tilt: 0,
   wheelieTime: 0,
@@ -104,6 +106,9 @@ export const freshAir = () => ({
 });
 export const createRider = (): Rider => ({
   ...freshAir(),
+  used: [],
+  rolls: 0,
+  strange: 0,
   x: 2,
   y: 0,
   v: T.startSpeed,
@@ -193,6 +198,7 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     if (arc) {
       Object.assign(r, { ...freshAir(), x: x1, y, pitch: line.angleAt(x1 - 1e-6) } satisfies Partial<Rider>);
       sling(r, arc);
+      r.place = "trout";
       events.push({ type: "flick" });
       return events;
     }
@@ -284,6 +290,38 @@ export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number
   }
   return clamp(best, vx * (1 - T.steerSlow), vx * (1 + help));
 }
+/** Seconds until PJ comes down on the trail (or the trout) if nothing changes, looking up to `far` s ahead. */
+export function timeToGround(r: Rider, track: Track, far = 3) {
+  const g = airGravity(r),
+    { trout } = track;
+  for (let t = 0; t < far; t += 0.04) {
+    const x = r.x + r.vx * t,
+      over = trout && x >= trout.x0 && x < trout.x1 ? trout.line : track;
+    if (r.y + r.vy * t - 0.5 * g * t * t < over.heightAt(x) && r.vy < g * t) return t;
+  }
+  return far;
+}
+/** The tricks that were on show long enough to count. */
+export const shown = (tricks: AirTrick[]): Trick[] => tricks.filter((t) => t.seconds >= T.trickMin).map((t) => ({ kind: "trick", ...t }));
+/** Runs the TRICK button for an air; true when a new trick starts. Rides call this too, so PJ can show off while carried. */
+export function trickStep(r: Rider, a: Pick<Actions, "tap" | "hold">, dt: number, carried = false) {
+  const g = airGravity(r),
+    toTop = r.vy / g;
+  return showTricks(
+    r,
+    a.tap,
+    a.hold,
+    {
+      phase: carried ? "top" : toTop > 0.3 ? "up" : toTop > -0.35 ? "top" : "down",
+      hang: carried ? 9 : 2 * (r.airTime + toTop),
+      flipping: Math.abs(r.omega) > 2,
+      lake: r.gravity === T.lakeGravity,
+      place: r.place,
+    },
+    r.strange,
+    dt,
+  );
+}
 function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   const events: SimEvent[] = [];
   // Late pop: letting go just after leaving the lip still counts (arcade grace).
@@ -303,20 +341,12 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   // A still, held thumb tucks PJ into a dive; letting go floats. Legs recover in the air.
   const g = airGravity(r) * (a.pump && !r.slung && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
   if (!a.pump) r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
-  // The direction held as the button goes down picks the trick; changing direction later doesn't change it.
-  const button = a.grab.findIndex(Boolean),
-    held = button < 0 ? -1 : r.grab >= 0 && r.grab % 3 === button ? r.grab : button + 3 * (a.spin < -T.diveSpin ? 1 : a.spin > T.diveSpin ? 2 : 0);
-  if (r.grab >= 0 && held !== r.grab) r.grabRelease[r.grab] = r.airTime;
-  r.grab = held;
-  r.grabBlend = clamp(r.grabBlend + (held >= 0 ? dt : -dt) / T.grabBlend, 0, 1);
-  if (held >= 0 && r.grabBlend >= 1) r.grabTime[held] += dt;
-  if (r.grabBlend > 0) r.omega = 0;
-  else {
-    r.omega += (-a.spin * T.spinRate - r.omega) * Math.min(1, dt * T.spinResponse);
-    if (Math.abs(a.spin) < 0.1 && Math.abs(r.omega) < 1) {
-      const toPath = wrapAngle(Math.atan2(r.vy, r.vx) - r.pitch);
-      r.pitch += clamp(toPath, -T.assistRate * dt, T.assistRate * dt);
-    }
+  if (trickStep(r, a, dt)) events.push({ type: "trick", id: r.trick, nth: r.airTricks.length, flipped: r.airTricks.at(-1)!.flipped });
+  // Flips carry on underneath whatever PJ is doing.
+  r.omega += (-a.spin * T.spinRate - r.omega) * Math.min(1, dt * T.spinResponse);
+  if (Math.abs(a.spin) < 0.1 && Math.abs(r.omega) < 1) {
+    const toPath = wrapAngle(Math.atan2(r.vy, r.vx) - r.pitch);
+    r.pitch += clamp(toPath, -T.assistRate * dt, T.assistRate * dt);
   }
   r.pitch += r.omega * dt;
   r.spun += r.omega * dt;
@@ -354,9 +384,9 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     events.push({ type: "bail", reason: bail });
     return events;
   }
-  // Touching down mid-grab is forgiven, but it's never better than sketchy.
+  // Touching down mid-trick is forgiven, but it's never better than sketchy.
   const grade: Grade =
-    r.grabBlend > 0
+    r.trickBlend > 0
       ? "sketchy"
       : err <= T.landPerfect && angle <= T.downslope
         ? "perfect"
@@ -367,9 +397,7 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
             : "sketchy";
   const tricks: Trick[] = [];
   if (r.flips) tricks.push({ kind: "flip", dir: r.flips > 0 ? "back" : "front", n: Math.abs(r.flips) });
-  r.grabTime.forEach((seconds, grab) => {
-    if (seconds >= T.grabMin) tricks.push({ kind: "grab", grab, seconds, releasedAt: r.grabRelease[grab] });
-  });
+  tricks.push(...shown(r.airTricks));
   const v = clamp(boost(grade === "perfect" ? Math.hypot(r.vx + r.heldBack, r.vy) : Math.max(0, along), T.landSpeed[grade] + (tricks.length ? T.trickSpeed : 0), T.maxSpeed), 0, T.hardSpeed),
     // A throw can arrive far faster than the next jump was built for, so it settles to about the trail's own pace.
     pace = r.slung && !overTrout ? track.paceAt(r.x) : undefined;
@@ -380,8 +408,9 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     wobble: grade === "sketchy" ? T.wobbleSeconds : 0,
     pitch: angle,
     omega: 0,
-    grab: -1,
-    grabBlend: 0,
+    trick: -1,
+    trickBlend: 0,
+    queued: false,
     preload: 0,
     gained: 0,
     deck: onDeck ? deck : undefined,

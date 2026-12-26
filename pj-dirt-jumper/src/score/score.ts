@@ -1,42 +1,42 @@
 import type { Grade, SimEvent, Trick } from "../sim/rider";
+import { TRICKS } from "../sim/tricks";
 import { T } from "../tuning";
 import { Line, type Banked } from "./line";
-/** By grab id: each button alone, then with back, then with forward. */
-export const GRAB_NAMES = ["Superman", "Tailwhip", "No-Hander", "Can-Can", "Barspin", "Toboggan", "Belly Flop", "Propeller", "Fish Slap"] as const;
 const FLIP_WORDS = ["", "", "Double ", "Triple ", "Quad "];
 export const flipName = (dir: "back" | "front", n: number) => `${FLIP_WORDS[Math.min(n, 4)]}${dir === "back" ? "Backflip" : "Frontflip"}`;
 /** Spec §5.7: single 500, double 1,200, triple 2,000, then +1,000 per extra rotation. */
 export const flipPoints = (n: number) => (n <= 0 ? 0 : n === 1 ? 500 : n === 2 ? 1200 : 2000 + (n - 3) * 1000);
 const LAND_BONUS: Record<Grade, number> = { perfect: 1.5, buttery: 1.2, clean: 1, sketchy: 1 };
 const FLOW_CHANGE: Record<Grade, number> = { perfect: 2, buttery: 1, clean: 0, sketchy: -1 };
-type Grab = Extract<Trick, { kind: "grab" }>;
-/** Fishing names for special mixes, most impressive first; undefined = list the tricks. */
-export function comboName(tricks: Trick[], apexTime: number): string | undefined {
-  const flip = tricks.find((t) => t.kind === "flip"),
-    grabs = tricks.filter((t): t is Grab => t.kind === "grab"),
-    is = (id: number) => grabs.some((t) => t.grab === id),
-    has = (family: number) => grabs.some((t) => t.grab % 3 === family),
-    late = grabs.find((t) => t.grab % 3 === 2 && Math.abs(t.releasedAt - apexTime) <= T.catchWindow);
-  if (is(6) && is(7) && is(8)) return "Department of Fish & Weird";
-  if (has(0) && has(1) && has(2)) return "Full Tackle Box";
-  if (flip && flip.n >= 3) return "Lunker Loop";
-  if (flip && flip.n === 2 && is(8)) return "Double-Battered Fish";
-  if (flip && flip.dir === "back" && flip.n === 2) return "The Double Hookset";
-  if (flip && is(8)) return "Flipped Fillet";
-  if (flip && is(7)) return "Outboard Motor";
-  if (flip && is(6)) return "Catfish Cannonball";
-  if (flip && is(5)) return "Ice Fishing Trip";
-  if (flip && is(4)) return "The Spinnerbait";
-  if (flip && is(3)) return "Crappie Can-Can";
-  if (flip && has(1)) return "Largemouth Tailwhip";
-  if (flip && flip.dir === "back" && has(0)) return "Bluegill Backflip";
-  if (is(6) && is(8)) return "Slippery When Wet";
-  if (is(7) && is(4)) return "Tangled Reel";
-  if (is(3) && is(5)) return "Bait Shop Ballet";
-  if (late) return "Catch-and-Release";
-  return undefined;
+/** What one trick pays: more the weirder it is, and more and more the longer it's milked. */
+export function trickPoints(id: number, seconds: number) {
+  const extra = Math.max(0, seconds - T.trickTap);
+  return T.trickPoints[TRICKS[id].weird] + Math.round((extra * 10 * T.milkPerTenth * (1 + extra * T.milkGrowth)) / 10) * 10;
 }
-export const trickNames = (tricks: Trick[]) => tricks.map((t) => (t.kind === "flip" ? flipName(t.dir, t.n) : GRAB_NAMES[t.grab]));
+type Shown = Extract<Trick, { kind: "trick" }>;
+/** A name for the whole air, made from what was in it: famous mixes first, then something new. Undefined = just list it. */
+export function comboName(tricks: Trick[]): string | undefined {
+  const flip = tricks.find((t) => t.kind === "flip"),
+    shown = tricks.filter((t): t is Shown => t.kind === "trick"),
+    defs = shown.map((t) => TRICKS[t.id]),
+    has = (id: string) => defs.some((d) => d.id === id);
+  if (defs.filter((d) => d.weird === 2).length >= 5) return "Department of Fish & Weird";
+  if (flip && flip.n >= 3) return "Lunker Loop";
+  if (flip && flip.n === 2 && has("fishslap")) return "Double-Battered Fish";
+  if (flip && flip.dir === "back" && flip.n === 2 && defs.length < 2) return "The Double Hookset";
+  if (flip && defs.length === 1) {
+    if (has("fishslap")) return "Flipped Fillet";
+    if (has("propeller")) return "Outboard Motor";
+    if (has("bellyflop")) return "Catfish Cannonball";
+    if (has("bikefish")) return "Bluegill Backflip";
+  }
+  if (new Set(defs).size >= 6) return "Full Tackle Box";
+  if (!defs.length || (defs.length === 1 && !flip)) return undefined;
+  const words = [FLIP_WORDS[Math.min(flip?.n ?? 0, 4)].trim(), shown.some((t) => t.flipped) ? "Upside-Down" : flip ? "Flipped" : "", defs.length > 1 ? defs[0].adj : "", defs.at(-1)!.noun];
+  return words.filter(Boolean).join(" ");
+}
+export const trickName = (t: { id: number; flipped: boolean }) => `${t.flipped ? "Upside-Down " : ""}${TRICKS[t.id].name}`;
+export const trickNames = (tricks: Trick[]) => tricks.map((t) => (t.kind === "flip" ? flipName(t.dir, t.n) : trickName(t)));
 export interface AirScore {
   name: string;
   tricks: string[];
@@ -94,9 +94,9 @@ export class Score {
       fresh = base;
     const names = trickNames(e.tricks);
     e.tricks.forEach((t, i) => {
-      const worth = t.kind === "flip" ? flipPoints(t.n) : Math.round(t.seconds * 10) * T.grabPointsPerTenth;
+      const worth = t.kind === "flip" ? flipPoints(t.n) : trickPoints(t.id, t.seconds);
       base += worth;
-      fresh += this.line.add(t.kind === "flip" ? `${t.dir}${t.n}` : `grab${t.grab}`, names[i], worth);
+      fresh += this.line.add(t.kind === "flip" ? `${t.dir}${t.n}` : TRICKS[t.id].id, names[i], worth);
     });
     // The landing scales what this air added; a sketchy one halves the whole line.
     if (this.line.active) this.line.points += fresh * LAND_BONUS[e.grade] - (fresh - (this.perfectPop ? T.perfectPopPoints : 0));
@@ -109,7 +109,7 @@ export class Score {
     if (e.tricks.length) this.grounded = 0;
     this.bestAirTime = Math.max(this.bestAirTime, e.airTime);
     const result: AirScore = {
-        name: comboName(e.tricks, e.apexTime) ?? names.join(" + "),
+        name: comboName(e.tricks) ?? names.join(" + "),
         tricks: names,
         base,
         multiplier,
@@ -130,6 +130,10 @@ export class Score {
     this.flow -= levels;
     this.grounded = 0;
     return true;
+  }
+  /** Tricks done on a ride that sets PJ down itself; they join the line as they are. */
+  ride(tricks: Trick[]) {
+    for (const t of tricks) if (t.kind === "trick") this.line.add(TRICKS[t.id].id, trickName(t), trickPoints(t.id, t.seconds));
   }
   /** A cast joins the line like any other trick. */
   cast() {

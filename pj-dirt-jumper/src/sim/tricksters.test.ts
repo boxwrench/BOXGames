@@ -9,29 +9,43 @@ import { botActions } from "./bot";
 import { Score } from "../score/score";
 import type { Track } from "../track/track";
 import { T } from "../tuning";
-const DIRS = [0, -1, 1];
-/** Plans each air as [flips, grab ids] and works through it, with timing up to `err` seconds out. */
-export function trickster(seed: number, err: number, plan: (air: number, room: number) => { flips: number; grabs: number[] }, wheelies: boolean) {
+/** What a robot does with an air: flips first, then taps until `stop` s before touchdown, each held for `hold` s (0 = just taps). */
+interface Plan {
+  flips: number;
+  taps: number;
+  hold: number;
+  stop: number;
+}
+/** Works through a plan for each air, with timing up to `err` seconds out. */
+export function trickster(seed: number, err: number, plan: (air: number, room: number) => Plan, wheelies: boolean) {
   const rand = mulberry32(seed),
     off = () => (rand() - 0.5) * 2 * err;
   let airs = 0,
     air = false,
     lip = NaN,
     popAt = 0.15,
-    script: { until: number; a: Actions }[] = [];
+    flipUntil = 0,
+    holdUntil = 0,
+    script: { at: number; until: number }[] = [];
   return (r: Rider, t: Track): Actions => {
     if (r.state === "air") {
       if (!air) {
         air = true;
+        holdUntil = 0;
         const landY = t.nextJump(r.lipX)?.aim?.landY ?? r.y,
           hang = (r.vy + Math.sqrt(Math.max(0, r.vy ** 2 + 2 * T.airGravity * (r.y - landY)))) / T.airGravity,
-          { flips, grabs } = plan(airs++, hang + 2 * off());
+          { flips, taps, hold, stop } = plan(airs++, hang + 2 * off()),
+          end = hang - stop + off(),
+          every = Math.max(T.trickTap, hold) + 0.02;
         let at = 0.08;
-        script = [{ until: at, a: NO_ACTIONS }];
-        if (flips) script.push({ until: (at += (flips * 2 * Math.PI - 0.6) / T.spinRate + 0.12 + off()), a: { ...NO_ACTIONS, spin: -1 } }, { until: (at += 0.12), a: NO_ACTIONS });
-        for (const g of grabs) script.push({ until: (at += 0.45 + off()), a: { pump: false, spin: DIRS[Math.floor(g / 3)], grab: [0, 1, 2].map((i) => i === g % 3) as Actions["grab"] } }, { until: (at += 0.05), a: NO_ACTIONS });
+        flipUntil = flips ? at + (flips * 2 * Math.PI - 0.6) / T.spinRate + 0.12 + off() : 0;
+        script = [];
+        for (let i = 0; i < taps && at + (hold || T.trickTap) <= end; i++, at += every) script.push({ at, until: at + hold });
       }
-      return script.find((s) => r.airTime < s.until)?.a ?? NO_ACTIONS;
+      const tap = !!script.length && r.airTime >= script[0].at,
+        now = tap ? script.shift() : undefined;
+      if (now) holdUntil = now.until;
+      return { pump: false, spin: r.airTime > 0.08 && r.airTime < flipUntil ? -1 : 0, tap, hold: r.airTime < holdUntil };
     }
     air = false;
     const jump = t.nextJump(r.x),
@@ -69,20 +83,25 @@ export function scoreRun(seed: number, robot: (r: Rider, t: Track) => Actions, t
   if (r.x >= to) score.bank();
   return { x: r.x, score: score.total, lines };
 }
-const one = (_: number, room: number) => ({ flips: 0, grabs: room > 0.9 ? [0] : [] }),
-  flips = (_: number, room: number) => ({ flips: room > 1.4 ? 1 : 0, grabs: [] }),
-  /** Goes round all nine grabs, two or three an air when there's room, with a flip every other jump. */
-  varied = (air: number, room: number) => {
-    const flip = air % 2 && room > 1.9 ? 1 : 0,
-      n = Math.max(0, Math.min(3, Math.floor((room - 0.45 - flip) / 0.5)));
-    return { flips: flip, grabs: Array.from({ length: n }, (_, i) => (air * 2 + i * 4) % 9) };
-  };
-export const HABITS = { one, flips, varied };
+/** One tap an air; one flip an air; mashing; milking one long trick; mashing with flips; and never knowing when to stop. */
+export const HABITS = {
+  one: () => ({ flips: 0, taps: 1, hold: 0, stop: 0.45 }),
+  flips: (_: number, room: number) => ({ flips: room > 1.4 ? 1 : 0, taps: 0, hold: 0, stop: 0 }),
+  mash: () => ({ flips: 0, taps: 99, hold: 0, stop: 0.2 }),
+  milk: (_: number, room: number) => ({ flips: 0, taps: 1, hold: Math.max(0.3, room - 0.45), stop: 0.2 }),
+  varied: (air: number, room: number) => ({ flips: air % 2 && room > 1.9 ? 1 : 0, taps: 99, hold: 0, stop: 0.2 }),
+  greedy: (air: number, room: number) => ({ flips: air % 2 && room > 1.9 ? 1 : 0, taps: 99, hold: 0, stop: -1 }),
+} satisfies Record<string, (air: number, room: number) => Plan>;
 const median = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
-test("variety outscores repeating one trick at least 3 to 1, at the same skill", () => {
-  const scores = (plan: typeof varied, wheelies: boolean) => median(Array.from({ length: 80 }, (_, i) => scoreRun(i + 1, trickster(i + 1, 0.05, plan, wheelies)).score)),
-    mixed = scores(varied, true),
-    grab = scores(one, false),
-    flip = scores(flips, false);
-  assert.ok(mixed > 3 * grab && mixed > 3 * flip, `varied ${mixed}, Superman only ${grab}, backflip only ${flip}`);
+const typical = (habit: keyof typeof HABITS, wheelies = false) => median(Array.from({ length: 80 }, (_, i) => scoreRun(i + 1, trickster(i + 1, 0.05, HABITS[habit], wheelies)).score));
+test("mashing with flips and wheelies outscores one tap or one flip an air at least 3 to 1, at the same skill", () => {
+  const mixed = typical("varied", true),
+    one = typical("one"),
+    flip = typical("flips");
+  assert.ok(mixed > 3 * one && mixed > 3 * flip, `varied ${mixed}, one tap ${one}, backflip only ${flip}`);
+});
+test("knowing when to stop matters: mashing into the ground scores well below stopping in time", () => {
+  const smart = typical("varied"),
+    greedy = typical("greedy");
+  assert.ok(smart > 1.6 * greedy, `smart ${smart}, greedy ${greedy}`);
 });

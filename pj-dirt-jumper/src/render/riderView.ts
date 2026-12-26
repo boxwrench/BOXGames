@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { TRICKS } from "../sim/tricks";
+import { POSES, ridingPose, type Pose } from "./trickPoses";
+import { TrickProps } from "./trickProps";
 const UP = new THREE.Vector3(0, 1, 0),
   FACING = new THREE.Vector3(0, 0, 1);
 export const WHEEL_RADIUS = 0.34;
@@ -34,8 +37,9 @@ export interface RiderPose {
   pumping: boolean;
   airborne: boolean;
   spinning: boolean;
-  grab: number;
-  grabBlend: number;
+  /** Index into TRICKS (−1 none), and how far into it PJ is, 0…1. */
+  trick: number;
+  trickBlend: number;
   wobble: number;
   /** Wheelie: +1 back wheel, −1 nose, and the bike's lean in radians. */
   wheelie: number;
@@ -47,13 +51,18 @@ export interface RiderPose {
 }
 /** Two-bone IK: returns the joint for limbs of length l1/l2 from a to b, bending toward `bend`. */
 function joint(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, bend: THREE.Vector3) {
-  const d = Math.min(a.distanceTo(b), l1 + l2 - 1e-3),
+  const reach = a.distanceTo(b);
+  // Stretched past their length (PJ is sometimes made of taffy), limbs bend in the middle.
+  if (reach > l1 + l2) return a.clone().lerp(b, 0.5);
+  const d = Math.min(reach, l1 + l2 - 1e-3),
     along = (l1 * l1 - l2 * l2 + d * d) / (2 * d),
     off = Math.sqrt(Math.max(0, l1 * l1 - along * along)),
     dir = b.clone().sub(a).normalize();
   const side = bend.clone().sub(dir.clone().multiplyScalar(bend.dot(dir))).normalize();
   return a.clone().addScaledVector(dir, along).addScaledVector(side, off);
 }
+/** Tricks swell PJ up like a cartoon, more the weirder they are, so they read on a small screen. */
+const SWELL = [1.1, 1.3, 1.5];
 interface Tumbler {
   obj: THREE.Object3D;
   vel: THREE.Vector2;
@@ -82,7 +91,17 @@ export class RiderView {
   private gear: THREE.Object3D[] = [];
   private tumblers: Tumbler[] = [];
   private crouch = 0;
-  private shownGrab = 0;
+  private props = new TrickProps();
+  /** The pose on screen, always easing toward the wanted one, so any trick flows into any other. */
+  private now: Pose = ridingPose(0);
+  /** How far apart the wheels are pulled (Stretch Limo), and PJ's size (Fun Size). */
+  private stretch = 0;
+  private size = 1;
+  private lay = 0;
+  /** Two more PJs for the Pinwheel, copied from the real one part by part. */
+  private twins: { root: THREE.Group; pairs: [THREE.Object3D, THREE.Object3D][] }[] = [];
+  private chrome = mat("#dfeaf5", 0.12);
+  private plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private whip = 0;
   private bars = 0;
   private prop = 0;
@@ -222,68 +241,69 @@ export class RiderView {
     this.rod.add(reel);
     this.rod.visible = false;
     this.body.add(this.rod);
-    this.pose(0, -1, 0);
+    this.root.add(this.props.root);
+    this.chrome.emissive.set("#3c5068");
+    this.chrome.metalness = 0.35;
+    this.pose(0, undefined, 1);
+    for (const turn of [1, 2]) {
+      const root = new THREE.Group(),
+        pairs: [THREE.Object3D, THREE.Object3D][] = [];
+      for (const part of [this.bike, this.body]) {
+        const copy = part.clone(true);
+        root.add(copy);
+        const mine: THREE.Object3D[] = [],
+          theirs: THREE.Object3D[] = [];
+        part.traverse((o) => mine.push(o));
+        copy.traverse((o) => theirs.push(o));
+        mine.forEach((o, i) => pairs.push([o, theirs[i]]));
+      }
+      root.rotation.z = (turn * Math.PI * 2) / 3;
+      // All three stand on a hub just below the real one's wheels.
+      root.position.copy(v(0, 0.45).applyAxisAngle(FACING, root.rotation.z)).sub(v(0, 0.45));
+      root.visible = false;
+      this.root.add(root);
+      this.twins.push({ root, pairs });
+    }
   }
   /** World position of the rod's tip, where the line starts. */
   rodTip() {
     this.rod.updateWorldMatrix(true, false);
     return this.rod.localToWorld(v(1.9, 0.12));
   }
-  /** crouch 0…1; grab id (see GRAB_NAMES) blended in by g. */
-  private pose(c: number, grab: number, g: number) {
-    let hip = v(-0.14, 1.22 - c * 0.38),
-      lean = v(0.3 + c * 0.12, 0.5 - c * 0.14);
-    if (grab === 0) {
-      hip = lerpV(hip, v(-0.35, 1.3), g);
-      lean = lerpV(lean, v(0.55, 0.12), g);
+  /** Moves the body toward a trick's pose, or a crouch of c (0…1) with none; k is how far to go this frame, 0…1. */
+  private pose(c: number, trick: string | undefined, k: number) {
+    const want = ridingPose(c),
+      n = this.now;
+    if (trick) POSES[trick]?.(want, this.time);
+    else if (this.swim > 0) this.stroke(want);
+    n.hip.lerp(want.hip, k);
+    n.lean.lerp(want.lean, k);
+    n.knees.copy(want.knees);
+    n.head += (want.head - n.head) * k;
+    for (const s of [0, 1]) {
+      n.feet[s].lerp(want.feet[s], k);
+      n.hands[s].lerp(want.hands[s], k);
     }
-    if (grab === 3) hip = lerpV(hip, v(-0.2, 1.32), g);
-    if (grab === 6) {
-      // Belly Flop: flat out above the bike, arms and legs spread like a dropped trout.
-      hip = lerpV(hip, v(-0.15, 1.85), g);
-      lean = lerpV(lean, v(0.6, -0.02), g);
-    }
-    if (grab === 7) hip = lerpV(hip, v(-0.1, 1.75), g);
-    if (grab === 5) lean = lerpV(lean, v(0.1, 0.58), g);
-    const shoulder = hip.clone().add(lean),
-      forward = v(1, 0),
+    const { hip } = n,
+      shoulder = hip.clone().add(n.lean),
       back = v(-1, -0.3);
     let i = 0;
-    for (const z of [-0.12, 0.12]) {
-      let foot = v(0.02, 0.42, z);
-      if (grab === 0) foot = lerpV(foot, v(-1.15, 1.3, z * 1.6), g);
-      if (grab === 1) foot = lerpV(foot, v(0.05, 0.75, z * 3), g);
-      if (grab === 3 && z < 0) foot = lerpV(foot, v(0.62, 1.42, 0.45), g);
-      if (grab === 6) foot = lerpV(foot, v(-0.95, 1.95 + Math.sin(this.time * 22 + z * 20) * 0.12, z * 4), g);
-      if (grab === 7) foot = lerpV(foot, v(0.1, 1.2, z * 2.5), g);
-      if (this.swim > 0) foot = lerpV(foot, v(-0.75, 1.05 + Math.sin(this.time * 7 + (z > 0 ? 0 : Math.PI)) * 0.28, z * 1.6), this.swim * (1 - g));
+    for (const [s, z] of [[0, -0.12], [1, 0.12]]) {
       const hipZ = hip.clone().setZ(z * 0.8),
-        knee = joint(foot, hipZ, 0.46, 0.46, grab === 0 ? v(0, -1) : forward);
-      aim(this.limbs[i++], foot, knee);
+        knee = joint(n.feet[s], hipZ, 0.46, 0.46, n.knees);
+      aim(this.limbs[i++], n.feet[s], knee);
       aim(this.limbs[i++], knee, hipZ);
     }
-    for (const z of [-0.26, 0.26]) {
-      let hand = v(0.45, 1.1, z);
-      if (grab === 2) hand = lerpV(hand, v(0.1, 1.95, z * 2.4), g);
-      if (grab === 4) hand = lerpV(hand, v(0.42, 1.5, z * 1.8), g);
-      if (grab === 5 && z > 0) hand = lerpV(hand, v(-0.36, 1.02, z), g);
-      if (grab === 6) hand = lerpV(hand, v(1.0, 1.9, z * 2.6), g);
-      if (grab === 7) hand = lerpV(hand, v(0.55, 1.95, z * 2.2), g);
-      if (this.swim > 0) {
-        // A lazy breaststroke: reach out, sweep round, tuck in.
-        const s = this.time * 3.4;
-        hand = lerpV(hand, v(0.62 + Math.cos(s) * 0.38, 1.62 + Math.sin(s) * 0.1, z * (2 - Math.sin(s) * 1.3)), this.swim * (1 - g));
-      }
-      if (grab === 8 && z > 0) {
-        const swing = Math.sin(this.time * 16);
-        hand = lerpV(hand, v(0.62 + swing * 0.12, 1.62 + swing * 0.2, 0.4), g);
-        this.slapper.position.copy(hand);
-        this.slapper.rotation.z = 0.35 + swing * 1.1;
-      }
-      if (this.cast > 0 && z > 0) {
+    for (const [s, z] of [[0, -0.26], [1, 0.26]]) {
+      let hand = n.hands[s];
+      if (this.cast > 0 && s) {
         hand = lerpV(hand, v(0.5, 1.98, 0.34), this.cast);
         this.rod.position.copy(hand);
         this.rod.rotation.z = 1.9 - this.cast * 1.05;
+      }
+      if (trick === "fishslap" && s) {
+        this.slapper.position.copy(hand);
+        this.slapper.rotation.z = 0.35 + Math.sin(this.time * 16) * 1.1;
       }
       const sh = shoulder.clone().setZ(z * 0.7),
         elbow = joint(sh, hand, 0.32, 0.32, back);
@@ -291,12 +311,91 @@ export class RiderView {
       aim(this.limbs[i++], elbow, hand);
     }
     this.rod.visible = this.cast > 0;
-    this.slapper.visible = grab === 8;
-    this.slapper.scale.setScalar(Math.max(0.01, g));
+    this.slapper.visible = trick === "fishslap";
     aim(this.torso, hip, shoulder);
-    this.head.position.copy(shoulder).add(v(0.12, 0.24));
+    // The torso's own shape is one hip-to-shoulder long, so only stretch it when PJ is.
+    this.head.position.copy(shoulder).add(v(0.12 * n.head, 0.24 * n.head));
+    this.head.scale.setScalar(n.head);
+    this.head.rotation.z = trick === "bobblehead" ? Math.sin(this.time * 19) * 0.3 : trick === "nap" ? 1.2 : 0;
     this.pack.position.copy(hip).lerp(shoulder, 0.6).add(v(-0.22, 0));
     this.pack.rotation.z = this.torso.rotation.z;
+  }
+  /** A lazy breaststroke for lake air: reach out, sweep round, tuck in, and kick. */
+  private stroke(p: Pose) {
+    const s = this.time * 3.4;
+    for (const [i, z] of [[0, -1], [1, 1]]) {
+      p.hands[i].lerp(v(0.62 + Math.cos(s) * 0.38, 1.62 + Math.sin(s) * 0.1, z * 0.26 * (2 - Math.sin(s) * 1.3)), this.swim);
+      p.feet[i].lerp(v(-0.75, 1.05 + Math.sin(this.time * 7 + (z > 0 ? 0 : Math.PI)) * 0.28, z * 0.19), this.swim);
+    }
+  }
+  /** Everything a trick does beyond PJ's own pose: the bike, the props, the copies, the size. */
+  private transform(trick: string | undefined, dt: number) {
+    const ease = 1 - Math.exp(-dt * 16),
+      going = (id: string, was: number, rate: number) => (trick === id ? was + dt * rate : 0);
+    this.whip = going("tailwhip", this.whip, 14);
+    this.bars = going("barspin", this.bars, 17);
+    this.prop = going("propeller", this.prop, 20);
+    this.lay += ((trick === "surf" ? 1 : 0) - this.lay) * ease;
+    this.stretch += ((trick === "limo" ? 1 : 0) - this.stretch) * ease;
+    this.size += ((trick === "funsize" ? 0.32 : trick ? SWELL[TRICKS.find((d) => d.id === trick)!.weird] : 1) - this.size) * ease;
+    if (!trick && Math.abs(this.size - 1) < 0.005) this.size = 1;
+    this.bike.rotation.y = this.whip;
+    // The bike turns about its own middle, 0.6 up: whirling, or laid flat to surf on.
+    const roll = this.prop + this.lay * (Math.PI / 2);
+    this.bike.rotation.x = roll;
+    this.bike.position.set(0, 0.6 - 0.6 * Math.cos(roll), -0.6 * Math.sin(roll));
+    this.bike.visible = !["umbrella", "bikefish", "bath", "bait"].includes(trick ?? "");
+    this.front.rotation.y = this.bars;
+    this.front.position.x = STEER_X + this.stretch;
+    this.wheels[0].position.x = -0.55 - this.stretch;
+    this.root.scale.setScalar(this.size);
+    // Grows and shrinks about PJ's middle, not the wheels.
+    this.root.position.add(v(0, 1.1 * (1 - this.size)).applyAxisAngle(FACING, this.root.rotation.z));
+    for (let i = 0; i < 4; i++) this.limbs[i].visible = trick !== "mermaid" && trick !== "bait";
+    this.torso.visible = trick !== "bait";
+    this.props.update(trick, this.time, dt, this.head.position);
+    this.shine(trick === "figurehead");
+    for (const { root, pairs } of this.twins) {
+      root.visible = trick === "pinwheel";
+      if (root.visible)
+        for (const [from, to] of pairs) {
+          to.position.copy(from.position);
+          to.quaternion.copy(from.quaternion);
+          to.scale.copy(from.scale);
+          to.visible = from.visible;
+        }
+    }
+  }
+  /** Chrome-plates PJ, or puts the colours back. */
+  private shine(on: boolean) {
+    if (on === this.plain.size > 0) return;
+    if (on)
+      this.body.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        this.plain.set(o, o.material);
+        o.material = this.chrome;
+      });
+    else {
+      for (const [m, was] of this.plain) m.material = was;
+      this.plain.clear();
+    }
+  }
+  /** Gets every trick's materials and pictures ready while the title is up, so none of them stutters the first time. */
+  warmUp(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    renderer.compile(scene, camera);
+    this.props.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Sprite)) return;
+      const { map } = o.material as { map?: THREE.Texture | null };
+      if (map?.image) renderer.initTexture(map);
+    });
+  }
+  /** Drops whatever PJ was doing at once. */
+  private settle() {
+    this.now = ridingPose(0);
+    this.whip = this.bars = this.prop = this.lay = this.stretch = 0;
+    this.size = 1;
+    this.transform(undefined, 0);
+    this.props.hide();
   }
   /** Soak up a landing: a crouch spike proportional to k (0…1). */
   absorb(k: number) {
@@ -304,7 +403,6 @@ export class RiderView {
   }
   update(p: RiderPose, speed: number, dt: number) {
     this.time += dt;
-    if (p.grab >= 0) this.shownGrab = p.grab;
     this.cast = p.cast;
     this.swim += ((p.swim && p.airborne ? 1 : 0) - this.swim) * Math.min(1, dt * 5);
     if (this.swim < 0.01) this.swim = 0;
@@ -317,20 +415,15 @@ export class RiderView {
     for (const w of this.wheels) w.rotation.z -= ((p.airborne ? speed * 0.6 : speed) * dt) / WHEEL_RADIUS;
     const target = p.pumping && !p.airborne ? 1 : p.spinning ? 0.75 : p.airborne ? 0.35 : 0;
     this.crouch += (target - this.crouch) * Math.min(1, dt * 12);
-    // Tailwhip: the frame whips around the head tube while the grab is held.
-    this.whip = this.shownGrab === 1 && p.grabBlend > 0 ? this.whip + dt * 14 : 0;
-    this.bike.rotation.y = this.whip;
-    // Barspin whirls the bars; Toboggan just turns them. Propeller spins the whole bike about its long axis.
-    this.bars = this.shownGrab === 4 && p.grabBlend > 0 ? this.bars + dt * 17 : 0;
-    this.front.rotation.y = this.shownGrab === 5 ? p.grabBlend * 0.9 : this.bars;
-    this.prop = this.shownGrab === 7 && p.grabBlend > 0 ? this.prop + dt * 20 : 0;
-    this.bike.rotation.x = this.prop;
-    this.bike.position.set(0, 0.6 - 0.6 * Math.cos(this.prop), -0.6 * Math.sin(this.prop));
-    this.pose(this.crouch, p.grabBlend > 0 ? this.shownGrab : -1, p.grabBlend);
+    const trick = p.trick >= 0 ? TRICKS[p.trick].id : undefined;
+    this.pose(this.crouch, trick, 1 - Math.exp(-dt * (trick || p.airborne ? 24 : 40)));
+    this.transform(trick, dt);
   }
   /** Bail: PJ, the bike and PJ's gear each fly off on their own arcs into the scene (spec §7 "yard sale"). */
   yardSale(from: { vx: number; vy: number }, scene: THREE.Object3D, dir: number) {
     this.yard = true;
+    this.settle();
+    this.pose(0, undefined, 1);
     this.root.updateMatrixWorld(true);
     const throwIt = (obj: THREE.Object3D, vx: number, vy: number, spin: number, radius: number) => {
       obj.visible = true;
@@ -377,5 +470,6 @@ export class RiderView {
     this.tumblers = [];
     this.yard = false;
     this.crouch = 0;
+    this.settle();
   }
 }

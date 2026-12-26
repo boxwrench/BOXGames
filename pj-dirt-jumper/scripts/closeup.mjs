@@ -14,8 +14,8 @@ await page.goto("http://127.0.0.1:5200/?seed=20260922&closeup&autopilot=tricks")
 await page.waitForTimeout(1800);
 await page.screenshot({ path: `smoke-out/${name}-ride.png` });
 for (let i = 0; i < 300; i++) {
-  if (await page.evaluate(() => window.game.rider.state === "air" && window.game.rider.grabBlend > 0.9)) break;
+  if (await page.evaluate(() => window.game.rider.state === "air" && window.game.rider.trickBlend > 0.9)) break;
   await page.waitForTimeout(30);
 }
-await page.screenshot({ path: `smoke-out/${name}-grab.png` });
+await page.screenshot({ path: `smoke-out/${name}-trick.png` });
 await browser.close();

@@ -1,7 +1,8 @@
 import { storage } from "../storage";
 import { DELIVERY, castVoices, type Cast, type Speaker } from "./voices";
 import { FORM_BARS, STYLES, Setlist, degreeHz, sectionAt, type Song } from "./music";
-export type Cue = "pop" | "perfectPop" | "land" | "perfect" | "sketchy" | "trick" | "reel" | "bail" | "flowUp" | "onFire" | "stall" | "best" | "airhorn" | "cheer" | "whoosh" | "slam" | "thunder" | "choir" | "splash" | "bubbles" | "depth" | "rocket" | "warp";
+export type Cue = "pop" | "perfectPop" | "land" | "perfect" | "sketchy" | "trick"
+  | "mash" | "reel" | "bail" | "flowUp" | "onFire" | "stall" | "best" | "airhorn" | "cheer" | "whoosh" | "slam" | "thunder" | "choir" | "splash" | "bubbles" | "depth" | "rocket" | "warp";
 interface Voice {
   type?: OscillatorType;
   f0: number;
@@ -196,6 +197,11 @@ export class Sound {
         break;
       case "trick":
         this.voice({ type: "square", f0: 440 * Math.pow(2, PENTA[Math.min(4, amount)] / 12), dur: 0.1, vol: 0.08 });
+        break;
+      case "mash":
+        // Up the scale with every trick in the air, into silly octaves.
+        this.voice({ type: "triangle", f0: 392 * Math.pow(2, (PENTA[(amount - 1) % 5] + 12 * Math.min(2, Math.floor((amount - 1) / 5))) / 12), f1: 392 * Math.pow(2, (PENTA[(amount - 1) % 5] + 12 * Math.min(2, Math.floor((amount - 1) / 5)) + 5) / 12), dur: 0.13, vol: 0.16 });
+        this.hiss({ dur: 0.08, vol: 0.12, filter: { type: "bandpass", f0: 1200, f1: 3600, q: 2 } });
         break;
       case "reel":
         // Fishing-reel zzzing: rapid clicks sliding up.

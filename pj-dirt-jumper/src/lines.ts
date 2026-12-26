@@ -11,7 +11,7 @@ export type LineKey =
   | "buttery"
   | "clean"
   | "sketchy"
-  | "grabLand"
+  | "trickLand"
   | "cased"
   | "huck"
   | "sideways"
@@ -93,7 +93,7 @@ export const LINES: Record<LineKey, readonly string[]> = {
   buttery: ["Buttery.", "Smooth.", "Slick.", "Nice.", "Soft landing."],
   clean: ["Clean.", "Tidy.", "Solid.", "Got it.", "Stuck it."],
   sketchy: ["Sketchy…", "Wobbly worm.", "Almost threw that one back.", "Yikes.", "Spicy landing!", "Saved it!", "Rode it out!", "Wobble wobble.", "Heart rate: yes."],
-  grabLand: ["Hands full, bro.", "Forgot to let go!", "Grabbed the landing too.", "Still holding on!", "Death grip!"],
+  trickLand: ["Show's over, bro!", "Landed mid-trick!", "The ground interrupted.", "One trick too many!", "Greedy! Delicious, but greedy!"],
   cased: ["Cased it.", "Snagged the knuckle.", "Came up short, bro.", "Knuckle sandwich.", "Too short, too bad.", "Bottomed out!"],
   huck: ["Huck to flat, bro.", "Flat-landed. Ouch.", "Spine compression unlocked.", "Pancaked!", "Flat as a flounder!", "That'll leave a mark."],
   sideways: ["YARD SALE!", "Landed sideways.", "Line snapped!", "Wrong way up!", "EJECT!", "Upside-down bass!", "Tangled line!"],
@@ -210,22 +210,14 @@ export const DAD_FIRST = "I'm proud of you, son.";
 /** Headlines for the named combos (spec §5.4). */
 export const COMBO_LINES: Record<string, readonly string[]> = {
   "Bluegill Backflip": ["PANFISH PARTY!", "SUNFISH SPIN!", "BLUEGILL BLESSED!", "FLIP-FLOP FISH!"],
-  "Largemouth Tailwhip": ["BUCKETMOUTH WHIP!", "BIG MOUTH, BIG WHIP!", "LUNKER WHIP!", "WHIPPED LIKE A CAST!"],
   "The Double Hookset": ["DOUBLE HOOKSET!", "SET IT TWICE!", "HOOKED, THEN HOOKED AGAIN!", "TWO FOR ONE!"],
   "Lunker Loop": ["LUNKER LOOP!", "THREE-PEAT!", "TRIPLE THREAT!", "LOOP DE LOOP DE LOOP!"],
-  "Full Tackle Box": ["FULL TACKLE BOX!", "EVERY LURE IN THE BOX!", "GRAB BAG!", "ALL THE GEAR, ALL THE IDEAS!"],
+  "Full Tackle Box": ["FULL TACKLE BOX!", "EVERY LURE IN THE BOX!", "MIXED BAG!", "ALL THE GEAR, ALL THE IDEAS!"],
   "Department of Fish & Weird": ["DEPARTMENT OF FISH & WEIRD!", "SHOW ME YOUR PERMIT!", "THIS IS NOW A CRIME SCENE!"],
   "Double-Battered Fish": ["DOUBLE-BATTERED!", "EXTRA CRISPY!", "COMES WITH CHIPS!"],
   "Flipped Fillet": ["FLIPPED FILLET!", "SERVED UPSIDE DOWN!", "SLAP IT AND FLIP IT!"],
   "Outboard Motor": ["OUTBOARD MOTOR!", "FULL THROTTLE!", "NO WAKE ZONE? NO CHANCE!"],
   "Catfish Cannonball": ["CATFISH CANNONBALL!", "BELLY FIRST!", "SPLASH ZONE!"],
-  "Ice Fishing Trip": ["ICE FISHING TRIP!", "SLED DOG STYLE!", "BRING A THERMOS!"],
-  "The Spinnerbait": ["THE SPINNERBAIT!", "SHINY! SPINNY!", "THEY CAN'T RESIST IT!"],
-  "Crappie Can-Can": ["CRAPPIE CAN-CAN!", "KICK LINE!", "HIGH KICKS, LOW TIDES!"],
-  "Slippery When Wet": ["SLIPPERY WHEN WET!", "FLOP TO SLAP!", "SOMEBODY CALL A MARINE BIOLOGIST!"],
-  "Tangled Reel": ["TANGLED REEL!", "EVERYTHING IS SPINNING!", "BIRD'S NEST!"],
-  "Bait Shop Ballet": ["BAIT SHOP BALLET!", "GRACE! WORMS! DRAMA!", "BRAVO! BRAVO!"],
-  "Catch-and-Release": ["CATCH AND RELEASE!", "LET IT GO!", "RESPECT THE FISH!", "RELEASED AT THE TOP!"],
 };
 export const landKey = (points: number) => (points >= T.hugeAir ? "huge" : points >= T.bigAir ? "big" : "small");
 export class Lines {

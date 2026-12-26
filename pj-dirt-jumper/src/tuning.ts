@@ -36,8 +36,11 @@ export const T = {
   spinResponse: 8,
   assistRate: 2.25, // rad/s the bike eases toward its flight path with no spin input
   flipTolerance: 20 * deg,
-  grabBlend: 0.15,
-  grabMin: 0.25,
+  trickBlend: 0.12, // s for a trick to come in or go away
+  trickTap: 0.3, // s one tap shows a trick for; holding keeps it going
+  trickGap: 0.22, // s before the next tap can replace it, so each one gets seen
+  trickStop: 0.5, // s before touchdown when the button says to stop: the last tap that still gets put away in time
+  trickMin: 0.2, // s on show before it counts
   // Landing (spec §5.5)
   landPerfect: 12 * deg,
   landButtery: 22 * deg,
@@ -71,7 +74,9 @@ export const T = {
   flowMax: 5,
   flowScore: 0.5, // score multiplier per Flow level
   flowDecay: 4, // s grounded without landing a trick before Flow drops a level
-  grabPointsPerTenth: 60,
+  trickPoints: [35, 60, 90], // one tap, by how weird the trick is
+  milkPerTenth: 45, // holding on past a tap: per 0.1 s…
+  milkGrowth: 0.8, // …and growing by this share for each second held
   bigAir: 6000, // one air's worth at current multipliers that earns big headlines…
   hugeAir: 30_000, // …and huge ones
   hugeLine: 60_000, // a banked line that gets the airhorn

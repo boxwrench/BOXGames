@@ -11,7 +11,8 @@ import { Hud } from "./ui/hud";
 import { TrackGen } from "./track/generate";
 import { tierAt } from "./track/tiers";
 import type { Track } from "./track/track";
-import { airGravity, createRider, freshAir, step, wrapAngle, type BailReason, type Rider, type SimEvent } from "./sim/rider";
+import { airGravity, createRider, freshAir, shown, step, timeToGround, trickStep, wrapAngle, type BailReason, type Rider, type SimEvent } from "./sim/rider";
+import { TRICKS, trickId } from "./sim/tricks";
 import { botActions, stuntActions } from "./sim/bot";
 import { Score, flipName } from "./score/score";
 import type { Banked } from "./score/line";
@@ -41,6 +42,8 @@ const TIPS: Record<BailReason | "stalled", string> = {
 };
 const V = new THREE.Vector3(),
   V2 = new THREE.Vector2();
+/** How PJ hangs off a ride when not doing anything else. */
+const HOLDING_ON = trickId("superman");
 /** Fixed-step simulation (T.simHz) with interpolated rendering, effects, sound and the run's score. */
 export class Game {
   readonly stage: Stage;
@@ -72,7 +75,7 @@ export class Game {
   /** Whatever has hold of PJ instead of the physics. */
   readonly carry = new Carry();
   private omensSeen = 0;
-  /** `?autopilot` lets the reference bot ride; `?autopilot=tricks` adds grabs (demo, smoke tests). */
+  /** `?autopilot` lets the reference bot ride; `?autopilot=tricks` adds tricks (demo, smoke tests). */
   autopilot: false | "bot" | "tricks";
   /** Title screen (attract-mode ride behind it) or a real run. `?autopilot` skips the title (tests, demos). */
   mode: "title" | "play" = "play";
@@ -100,7 +103,7 @@ export class Game {
   private bailLine = "";
   private frozen = false;
   private ended = false;
-  private wasGrabbing = false;
+  private midTrick = false;
   private perfectStreak = 0;
   private chatterIn = 16;
   private speedQuipAt = -99;
@@ -116,7 +119,7 @@ export class Game {
     this.autopilot = q === null ? false : q === "tricks" ? "tricks" : "bot";
     this.stage = createStage(container);
     this.hud = new Hud(container);
-    this.input = new Input(window, this.hud.pad, this.hud.flipButtons, this.hud.grabButtons, this.hud.castButton);
+    this.input = new Input(window, this.hud.pad, this.hud.flipButtons, this.hud.trickButton, this.hud.castButton);
     this.gen = new TrackGen(seed);
     this.rider = createRider();
     this.trackView = new TrackView(this.gen.track);
@@ -159,6 +162,7 @@ export class Game {
       else if (e.code === "Escape" && this.ended) this.toTitle();
     });
     this.stage.resize();
+    this.riderView.warmUp(this.stage.renderer, this.stage.scene, this.stage.camera);
     this.reset(seed);
     if (!this.autopilot) this.toTitle();
     requestAnimationFrame((t) => this.frame(t));
@@ -166,7 +170,11 @@ export class Game {
   reset(seed = this.seed) {
     this.seed = seed;
     this.gen = new TrackGen(seed);
+    // A different shuffle every run, and tricks seen lately wait their turn, so no two runs open the same way.
+    const { used } = this.rider;
     this.rider = createRider();
+    this.rider.rolls = Math.floor(Math.random() * 1e4);
+    this.rider.used = used.map((n) => Math.min(1, n - Math.min(...TRICKS.map((_, i) => used[i] ?? 0))));
     this.rider.y = this.gen.track.heightAt(this.rider.x);
     this.score = new Score();
     this.score.onBank = (b) => this.banked(b);
@@ -177,6 +185,7 @@ export class Game {
     this.casts.clear();
     this.trout.clear();
     this.input.takeCast();
+    this.input.dropTaps();
     this.tryIn = 4;
     this.rocketAt = -99;
     this.prev = { x: this.rider.x, y: this.rider.y, pitch: this.rider.pitch };
@@ -223,6 +232,9 @@ export class Game {
         this.fx.dust(at, 6, { size: 1.2, spread: 1.4, rise: 1, life: 1.1 });
         break;
       }
+      case "trick":
+        this.tricked(e.id, e.nth);
+        break;
       case "flip":
         this.hud.callout(`${flipName(e.dir, e.total).toUpperCase()}!`, "", e.total >= 2 ? "huge" : "trick");
         this.sound.play("trick", e.total);
@@ -395,7 +407,7 @@ export class Game {
   }
   /** The landing headline: combo names get their own lines, long airs get hang-time lines, then by points and grade. */
   private landingLine(res: { name: string; points: number; grade: "perfect" | "buttery" | "clean" | "sketchy"; tricks: string[] }, airTime: number) {
-    if (res.grade === "sketchy") return this.lines.pick(this.wasGrabbing ? "grabLand" : "sketchy", this.depth);
+    if (res.grade === "sketchy") return this.lines.pick(this.midTrick ? "trickLand" : "sketchy", this.depth);
     const combo = this.lines.combo(res.name);
     if (combo && Math.random() < 0.65) return combo;
     if (airTime >= 2.2 && Math.random() < 0.45) return this.lines.pick("hang", this.depth);
@@ -438,7 +450,7 @@ export class Game {
     const drop = dropPoint(this.gen.track, r.x, T.rocketMeters);
     this.gen.ensure(drop + 260);
     this.rocket.start(r.x, r.state === "air" ? r.y : r.y + 1.5, drop);
-    Object.assign(r, { ...freshAir(), state: "air", pump: false, preload: 0, grab: 0, grabBlend: 1, vy: 0 });
+    Object.assign(r, { ...freshAir(), state: "air", pump: false, preload: 0, place: "rocket", vy: 0 });
     this.slowmo = 0;
     this.hud.hang(null);
     this.hud.callout(this.lines.pick("rocket", this.depth), "Pikeminnow Rocket", "huge");
@@ -446,6 +458,16 @@ export class Game {
     this.hud.nowPlaying("Hyperspace Bait", "Pikeminnow Rocket");
     this.sound.play("whoosh");
     this.sound.speak("Pikeminnow rocket! Hold on!", "hype");
+  }
+  /** Another trick: a rising note, a puff of colour, and sparkles once things get surreal. */
+  private tricked(id: number, nth: number) {
+    const r = this.rider,
+      { weird } = TRICKS[id];
+    this.hud.tricked(weird);
+    this.sound.play("mash", nth);
+    this.fx.sparks(V.set(r.x, r.y + 1.2, 0.5), 6 + weird * 8, ["#ffd1e4", "#ffb03a", "#8ff7ff"][weird], 0.45);
+    if (weird === 2) this.cam.punch(2, 0.06);
+    this.buzz(8);
   }
   /** What a cast would do right now, if anything. */
   private castable(r: Rider, track: Track) {
@@ -493,7 +515,7 @@ export class Game {
     if (!plan || !this.carry.take(this.reel, r)) return;
     this.casts.hook(this.omens.bait.x, this.omens.bait.y);
     this.reel.start(r.x, r.y, plan);
-    Object.assign(r, { ...freshAir(), state: "air", pump: false, preload: 0, grab: 2, grabBlend: 1, vy: 0 });
+    Object.assign(r, { ...freshAir(), state: "air", pump: false, preload: 0, place: "hook", vy: 0 });
     this.omens.reel(true);
     this.slowmo = 0;
     this.hud.hang(null);
@@ -530,6 +552,10 @@ export class Game {
   /** Something is carrying PJ: it owns their position until touchdown, then the sim takes over again. */
   private carried(r: Rider, dt: number, track: Track) {
     const by = this.carry.carriedBy(this.rocket) ? "rocket" : "",
+      { tap, hold } = this.input.actions();
+    // PJ can show off while being carried, right up to letting go.
+    if (!this.carry.dropping && trickStep(r, { tap: tap || (this.autopilot === "tricks" && (r.trick < 0 || r.trickFor > T.trickTap - 0.02)), hold }, dt, true)) this.tricked(r.trick, r.airTricks.length);
+    const did = r.airTricks,
       event = this.carry.advance(r, track, dt);
     this.prev = { x: r.x, y: r.y, pitch: r.pitch };
     if (event === "warp") {
@@ -542,7 +568,10 @@ export class Game {
       this.hud.callout("LET GO!", "Trick all the way down!", "trick");
       this.sound.play("whoosh");
       this.cam.punch(8, 0.2);
-    } else if (event === "landed" && by === "rocket") this.rocketLanding(r);
+    } else if (event === "landed" && by === "rocket") {
+      this.score.ride(shown(did));
+      this.rocketLanding(r);
+    }
   }
   /** Back on the dirt, flat out, with a hero landing. */
   private rocketLanding(r: Rider) {
@@ -752,17 +781,19 @@ export class Game {
       this.acc = 0;
       this.carried(r, elapsed, track);
     }
+    r.strange = Math.min(2, Number(this.depth >= 2) + Number(this.depth >= 5) + Number(this.score.flow >= T.flowMax));
     while (this.acc >= dt) {
       this.prev = { x: r.x, y: r.y, pitch: r.pitch };
       const actions = this.autopilot === "tricks" ? stuntActions(r, track) : this.autopilot ? botActions(r, track) : this.input.actions();
       this.hud.lean = actions.spin;
-      this.wasGrabbing = r.grabBlend > 0;
+      this.midTrick = r.trickBlend > 0;
       for (const e of step(r, actions, track, dt)) this.handle(e);
       if (r.state === "riding" || r.state === "air") this.snags.tick(dt);
       if (r.state === "riding" || r.state === "air") this.score.tick(dt, r.state === "riding", r.distance, r.wheelie);
       this.acc -= dt;
     }
     this.updateCast(r, track);
+    this.hud.landSoon(r.state === "air" && !this.carry.active && r.airTime > 0.15 && timeToGround(r, track, T.trickStop + 0.1) < T.trickStop);
     this.checkApex(r, track);
     this.gen.ensure(r.x + 240);
     const tier = tierAt(r.x).name;
@@ -781,7 +812,7 @@ export class Game {
       speed = 0;
     } else
       this.riderView.update(
-        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, grab: r.grab, grabBlend: r.grabBlend, wobble: r.wobble, wheelie: r.wheelie, lean: r.wheelie * r.tilt * T.wheelieAngle, cast: this.casts.rod, swim: r.gravity === T.lakeGravity },
+        { x, y, pitch, pumping: r.pump, airborne: r.state === "air", spinning: Math.abs(r.omega) > 1, trick: r.trick < 0 && this.carry.active && !this.carry.dropping ? HOLDING_ON : r.trick, trickBlend: r.trickBlend, wobble: r.wobble, wheelie: r.wheelie, lean: r.wheelie * r.tilt * T.wheelieAngle, cast: this.casts.rod, swim: r.gravity === T.lakeGravity },
         speed,
         elapsed,
       );
