@@ -1,6 +1,6 @@
 import * as T from "three";
 /** What things are made of. The shader below draws each one, so the models stay simple and there are no textures to download. */
-export const SURFACES = ["plain", "brick", "siding", "plaster", "window", "asphalt", "grass", "slabs", "shingle", "leaves", "tower", "paint", "gloss", "wood", "ribbed", "face"] as const;
+export const SURFACES = ["plain", "brick", "siding", "plaster", "window", "asphalt", "grass", "slabs", "shingle", "leaves", "tower", "paint", "gloss", "wood", "ribbed", "face", "metal", "crystal", "stone", "pages", "fur"] as const;
 export type Surface = (typeof SURFACES)[number];
 /** Shared by every surface at once; the atmosphere and the game loop drive them. */
 export const world = {
@@ -244,26 +244,73 @@ export function clay(roughness = 0.78, metalness = 0) {
   m.customProgramCacheKey = () => "clay2";
   return m;
 }
-/** Adds fine texture and a sky-coloured rim to the monsters' smooth plastic, so they stand out from the city. */
-export function hide(m: T.MeshStandardMaterial, bump = 0.02) {
-  const rim = { value: new T.Color("#ffffff") };
+export interface Hide {
+  bump: number;
+  roughness: number;
+  clearcoat: number;
+  iridescence?: number;
+  /** How bright the light around the silhouette is. */
+  rim?: number;
+}
+/** What the monsters are made of: their own skin, plus gloss, metal, crystal, stone and page edges where a part asks for it. */
+export function hide(o: Hide) {
+  const m = new T.MeshPhysicalMaterial({ vertexColors: true, roughness: o.roughness, clearcoat: o.clearcoat, clearcoatRoughness: 0.25, iridescence: o.iridescence ?? 0, iridescenceIOR: 1.4, iridescenceThicknessRange: [120, 420] });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNoise: world.noise, uSky: world.sky, uRim: rim, uBump: { value: bump } });
-    s.vertexShader = "varying vec3 vSolid, vFacing;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSolid = position; vFacing = normal;");
+    Object.assign(s.uniforms, { uNoise: world.noise, uSky: world.sky, uTime: world.time, uBump: { value: o.bump }, uRim: { value: o.rim ?? 0.8 } });
+    s.vertexShader =
+      "attribute vec3 glow; attribute float kind; varying vec3 vSolid, vFacing, vGlow; flat varying float vKind;\n" +
+      s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSolid = position; vFacing = normal; vGlow = glow; vKind = kind;");
     s.fragmentShader =
-      "uniform sampler2D uNoise; uniform vec3 uSky; uniform float uBump; varying vec3 vSolid, vFacing; float sHeight = 0.0;\n" +
+      "uniform sampler2D uNoise; uniform vec3 uSky; uniform float uBump, uRim, uTime; varying vec3 vSolid, vFacing, vGlow; flat varying float vKind; float sHeight = 0.0, sRough = -1.0, sMetal = 0.0; int sKind;\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
-          `#include <color_fragment>
-          { vec3 a = abs(vFacing); vec2 q = a.y > 0.6 ? vSolid.xz : (a.x > a.z ? vSolid.zy : vSolid.xy);
-            vec4 n = texture2D(uNoise, q * 0.5), b = texture2D(uNoise, q * 0.12);
-            sHeight = (n.r + n.a * 0.4) * uBump;
-            diffuseColor.rgb *= 0.84 + n.g * 0.08 + n.a * 0.1 + b.r * 0.2; }`,
+          /* glsl */ `#include <color_fragment>
+          {
+            sKind = int(floor(vKind + 0.001));
+            vec3 a = abs(vFacing);
+            vec2 q = a.y > 0.6 ? vSolid.xz : (a.x > a.z ? vSolid.zy : vSolid.xy);
+            vec4 n = texture2D(uNoise, q * 0.5 + fract(vKind)), b = texture2D(uNoise, q * 0.12);
+            if (sKind == 12) sRough = 0.12;
+            else if (sKind == 13) diffuseColor.rgb *= 0.7 + 0.5 * texture2D(uNoise, vec2(q.x * 1.6, q.y * 0.15)).g;
+            else if (sKind == 16) { sRough = 0.3; sMetal = 0.75; diffuseColor.rgb *= 0.9 + n.g * 0.2; }
+            else if (sKind == 17) { sRough = 0.1; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), smoothstep(0.55, 0.8, n.r) * 0.35); }
+            else if (sKind == 18) { sHeight = (n.g * 0.5 + n.a) * 0.06; sRough = 0.95; diffuseColor.rgb *= 0.7 + n.a * 0.35 + n.g * 0.25; }
+            else if (sKind == 19) {
+              // Page edges on the sides, clean paper on the face.
+              float side = 1.0 - smoothstep(0.55, 0.8, a.z), f = fwidth(q.x) + fwidth(q.y);
+              float line = 0.5 + 0.5 * sin((a.x > 0.6 ? vSolid.z : vSolid.y) * 95.0);
+              diffuseColor.rgb *= 1.0 - side * line * 0.34 * (1.0 - smoothstep(0.02, 0.07, f)) - n.a * 0.05;
+              sRough = 0.95;
+            } else if (sKind == 20) {
+              // One of a stack of shells: only the strands long enough to reach this layer are drawn.
+              float layer = fract(vKind);
+              vec2 h = q * 11.0 + (n.ra - 0.5) * 2.2 + vec2(0.0, layer * 0.55), cell = floor(h), f = fract(h) - 0.5;
+              float tall = 0.45 + 0.55 * fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+              if (layer > 0.03 && length(f) > 0.72 * (1.0 - layer / tall)) discard;
+              diffuseColor.rgb *= 0.66 + 0.4 * layer + 0.1 * b.r;
+              sRough = 1.0;
+            } else {
+              sHeight = (n.r + n.a * 0.4) * uBump;
+              diffuseColor.rgb *= 0.9 + n.g * 0.06 + n.a * 0.06 + b.r * 0.12;
+            }
+          }`,
         )
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (sRough >= 0.0) roughnessFactor = sRough;")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = sMetal;")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n" + NORMAL)
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uSky * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * 0.55;");
+        .replace(
+          "#include <emissivemap_fragment>",
+          /* glsl */ `#include <emissivemap_fragment>
+          {
+            float fres = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+            // Crystals glow from inside; lamps and eyes breathe a little.
+            totalEmissiveRadiance += vGlow * (sKind == 17 ? 0.22 + 0.5 * fres : 1.15 + 0.2 * sin(uTime * 3.0));
+            totalEmissiveRadiance += mix(uSky, vec3(1.0), 0.25) * fres * uRim * 0.32;
+            if (sKind == 12 || sKind == 17) totalEmissiveRadiance += uSky * 0.35 * smoothstep(0.55, 0.62, texture2D(uNoise, normal.xy * 0.3 + 0.2).r);
+          }`,
+        );
   };
-  m.customProgramCacheKey = () => "hide";
+  m.customProgramCacheKey = () => "hide2";
   return m;
 }

@@ -48,8 +48,10 @@ export function bake(group: T.Object3D, material: T.Material) {
       N = geo.attributes.normal.array,
       uv = geo.attributes.uv?.array,
       lit = m.userData.glow,
+      /** Optional: colours the part by position instead of all one colour. */
+      paint = m.userData.paint as ((at: T.Vector3, out: T.Color) => void) | undefined,
       // The whole number is the surface; the fraction makes this part's grain, blinds and bricks its own.
-      k = Math.max(0, SURFACES.indexOf(m.userData.surface)) + 0.05 + ((index * 0.618034 + total * 0.0371) % 1) * 0.9;
+      k = Math.max(0, SURFACES.indexOf(m.userData.surface)) + (m.userData.layer ?? 0.05 + ((index * 0.618034 + total * 0.0371) % 1) * 0.9);
     matrix.multiplyMatrices(inverse, m.matrixWorld);
     normals.getNormalMatrix(matrix);
     c.set(m.userData.color ?? "#ffffff");
@@ -57,6 +59,7 @@ export function bake(group: T.Object3D, material: T.Material) {
       const j = (at + i) * 3;
       v.fromArray(P, i * 3).applyMatrix4(matrix).toArray(position, j);
       v.fromArray(N, i * 3).applyMatrix3(normals).normalize().toArray(normal, j);
+      paint?.(v.fromArray(position, j), c);
       c.toArray(color, j);
       kind[at + i] = k;
       if (geo === cube) {

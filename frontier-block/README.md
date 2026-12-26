@@ -65,7 +65,7 @@ Open the game with `?models` to use them. The loader checks each chosen model wi
 - `src/city.ts`, `src/buildings.ts`, `src/districts.ts`, `src/landmarks.ts`: streets, buildings, neighbourhood styles, skyline
 - `src/atmosphere.ts`: sky, light and fog for each time of day
 - `src/boss.ts`, `src/powers.ts`, `src/drone.ts`, `src/people.ts`: Sutro Tower, rampage powers, drones, tiny people
-- `src/monster.ts`: roster, traits, toy rigs, optional GLB loading
+- `src/monster.ts`, `src/sculpts.ts`: roster, traits, animation, optional GLB loading; the five models
 - `src/fx.ts`, `src/sound.ts`: pooled effects; synthesized sound and music
 - `src/ui.ts`, `styles.css`: menu, HUD, touch controls, sharing, scorecards
 - `src/kit.ts`: merges small parts into single meshes, so the city draws quickly
@@ -76,4 +76,12 @@ The design notes behind the big upgrade are in [`docs/upgrade-design.md`](docs/u
 
 ## Visual identity
 
-Every toy model has a distinct sculpted silhouette and an original emblem inspired by its model identity: Astra’s interlaced orbital knot, Fable’s terracotta sunburst and book torso, Gemini’s twin sparkles, Grok’s angular X visor, and Muse’s iridescent infinity ribbon. Rounded geometry, articulated limbs, procedural studio reflections, and local WebGL portraits require no downloaded assets. The landmark panorama is a compressed theatrical arrangement, not a geographically exact map. Static backdrop geometry is batched by material and does not participate in gameplay collision.
+Each monster is an original character with a nod to a kind of AI lab, sculpted in code (`src/sculpts.ts`) from concept sheets made with an image generator; the sheets for the first four are in [`docs/monsters/`](docs/monsters/).
+
+- **Astra:** a smug one-eyed astronaut with an orbital knot on the chest, a jetpack, and moons round its helmet.
+- **Fable:** a polite clay beast whose body is an open storybook, with a sunburst mane, reading glasses and fists of rock.
+- **Gemini:** one body, two heads, two moods, crystals down the back, and a rainbow arch that hovers behind them.
+- **Grok:** matte black armour, horns, and a burning X for a face.
+- **Muse:** a fluffy white plush with a scarf tied in an infinity loop, paint on its paws and very small fangs.
+
+Tails, scarves and bookmarks swing, and eyes blink. Every moving piece is a single mesh, and nothing is downloaded. The landmark panorama is a compressed theatrical arrangement, not a geographically exact map.
