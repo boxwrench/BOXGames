@@ -65,8 +65,8 @@ export const T = {
   deckChance: 0.7,
   deckSpeed: 14, // m/s needed at the lip
   deckPoints: 1000,
-  rampOverMax: 3,
-  climbBack: 0.6, // share of a landing's drop the run-out climbs back (1 = level trail, 0 = pure descent) // …but no more than this many metres, so landings don't turn into long speed-giving descents
+  rampOverMax: 3, // m of extra ramp at most, so landings don't turn into long speed-giving descents
+  climbBack: 0.6, // share of a landing's drop the run-out climbs back (1 = level trail, 0 = pure descent)
   // Scoring and Flow (spec §5.6–5.7)
   flowMax: 5,
   flowScore: 0.5, // score multiplier per Flow level

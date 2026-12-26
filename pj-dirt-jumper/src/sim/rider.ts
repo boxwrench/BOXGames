@@ -59,6 +59,8 @@ export interface Rider {
   /** Lip of the current air, and whether this air has been popped (late pops allowed until latePop). */
   lipX: number;
   popped: boolean;
+  /** Air gravity here, as a share of the usual (1 = normal; omens can change it). */
+  gravity: number;
   /** Wheelie: 0 none, 1 back wheel, −1 nose; how far up the bike is (0…1 = looped out) and for how long. */
   wheelie: number;
   tilt: number;
@@ -74,40 +76,47 @@ export interface Rider {
   airTime: number;
   state: RiderState;
 }
+/** Everything one air (or wheelie) collects, wiped clean: used at the start, at every takeoff and when a carrier lets go. */
+export const freshAir = () => ({
+  omega: 0,
+  spun: 0,
+  flips: 0,
+  grab: -1,
+  grabBlend: 0,
+  grabTime: Array<number>(GRABS).fill(0),
+  grabRelease: Array<number>(GRABS).fill(NaN),
+  wheelie: 0,
+  tilt: 0,
+  wheelieTime: 0,
+  apexTime: NaN,
+  airTime: 0,
+  gained: 0,
+  deck: undefined,
+  stall: 0,
+  pop: 0,
+  popLip: NaN,
+});
 export const createRider = (): Rider => ({
+  ...freshAir(),
   x: 2,
   y: 0,
   v: T.startSpeed,
   heldBack: 0,
   vx: 0,
   vy: 0,
+  gravity: 1,
   pitch: 0,
-  omega: 0,
-  spun: 0,
-  flips: 0,
   distance: 0,
   pump: false,
   preload: 0,
   stroke: T.pumpStroke,
-  gained: 0,
-  deck: undefined,
-  stall: 0,
   wobble: 0,
-  pop: 0,
-  popLip: NaN,
   lipX: NaN,
   popped: false,
-  grab: -1,
-  grabBlend: 0,
-  grabTime: Array(GRABS).fill(0),
-  grabRelease: Array(GRABS).fill(NaN),
-  wheelie: 0,
-  tilt: 0,
-  wheelieTime: 0,
-  apexTime: NaN,
-  airTime: 0,
   state: "riding",
 });
+/** How hard the air pulls PJ down here, m/s². */
+export const airGravity = (r: Rider) => T.airGravity * r.gravity;
 const TAU = Math.PI * 2;
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -170,30 +179,17 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
       y = track.heightAt(jump.lipX),
       vx = r.v * Math.cos(angle),
       vy = r.v * Math.sin(angle) + boost,
-      flown = steer(jump, jump.lipX, y, vx, vy, track, manual && r.pop > T.popBoost);
+      flown = steer(jump, jump.lipX, y, vx, vy, track, manual && r.pop > T.popBoost, airGravity(r));
     Object.assign(r, {
+      ...freshAir(),
       x: jump.lipX,
       y,
       vx: flown,
       heldBack: Math.max(0, vx - flown),
       vy,
       pitch: angle,
-      omega: 0,
-      spun: 0,
-      flips: 0,
-      grab: -1,
-      grabBlend: 0,
-      grabTime: Array(GRABS).fill(0),
-      grabRelease: Array(GRABS).fill(NaN),
-      apexTime: NaN,
-      airTime: 0,
-      pop: 0,
-      popLip: NaN,
       lipX: jump.lipX,
       popped: manual,
-      stall: 0,
-      gained: 0,
-      deck: undefined,
       state: "air",
     } satisfies Partial<Rider>);
     events.push({ type: "takeoff", speed: r.v });
@@ -237,13 +233,13 @@ function endWheelie(r: Rider, events: SimEvent[], looped = false) {
  * point nearest PJ's natural arc: faster riders land farther along it but never past it. A perfect pop with speed is
  * sent to the jump's high line instead. Lift still decides airtime (and so tricks) and the landing angle.
  */
-export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number, track: Track, high = false) {
+export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number, track: Track, high = false, gravity: number = T.airGravity) {
   const aim = jump.aim;
   if (!aim) return vx;
   /** Horizontal speed that brings the arc down at (x, y). */
   const need = (x: number, y: number) => {
-    const disc = vy * vy + 2 * T.airGravity * (y0 - y);
-    return disc < 0 ? NaN : ((x - x0) * T.airGravity) / (vy + Math.sqrt(disc));
+    const disc = vy * vy + 2 * gravity * (y0 - y);
+    return disc < 0 ? NaN : ((x - x0) * gravity) / (vy + Math.sqrt(disc));
   };
   if (high && jump.deck && Math.hypot(vx, vy) >= T.deckSpeed) {
     const x = jump.deck.x0 + 1.5,
@@ -270,7 +266,7 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     const jump = track.nextJump(r.lipX);
     if (jump) {
       const vx = r.vx + r.heldBack;
-      r.vx = steer(jump, r.x, r.y, vx, r.vy, track);
+      r.vx = steer(jump, r.x, r.y, vx, r.vy, track, false, airGravity(r));
       r.heldBack = Math.max(0, vx - r.vx);
     }
     events.push({ type: "pop", perfect: false });
@@ -278,7 +274,7 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
   r.pump = a.pump;
   r.airTime += dt;
   // A still, held thumb tucks PJ into a dive; letting go floats. Legs recover in the air.
-  const g = T.airGravity * (a.pump && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
+  const g = airGravity(r) * (a.pump && r.airTime > T.diveAfter && Math.abs(a.spin) < T.diveSpin ? T.diveGravity : 1);
   if (!a.pump) r.stroke = Math.min(T.pumpStroke, r.stroke + T.pumpRecover * dt);
   // The direction held as the button goes down picks the trick; changing direction later doesn't change it.
   const button = a.grab.findIndex(Boolean),

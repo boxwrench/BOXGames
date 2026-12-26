@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import pikeminnowPhoto from "../assets/pikeminnow.webp";
 import type { FX } from "../render/fx";
+import type { Carrier, CarryPose } from "../sim/carry";
 import { T } from "../tuning";
 /** Seconds for each part of the ride: swoop in and hook PJ, the slipstream, the drop back to earth. */
 const CATCH = 0.9,
@@ -10,21 +11,13 @@ const CATCH = 0.9,
   LEN = 5.5,
   /** Height above the trail while in the slipstream. */
   HOVER = 7;
-export interface TowPose {
-  x: number;
-  y: number;
-  pitch: number;
-  speed: number;
-  /** 0…1 strength of the hyperspace effect. */
-  warp: number;
-  phase: "catch" | "warp" | "drop";
-}
+type Phase = "catch" | "warp" | "drop";
 const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 /**
  * The Pikeminnow Rocket (the user's art): on a big air it swoops in, PJ grabs the strap, and it tows PJ through the
- * slipstream far down the trail before letting go over a landing. The game owns the physics hand-off (sim/slipstream).
+ * slipstream far down the trail before letting go over a landing. sim/carry owns the physics hand-off.
  */
-export class PikeminnowRocket {
+export class PikeminnowRocket implements Carrier {
   readonly root = new THREE.Group();
   private fish: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private tether: THREE.Line;
@@ -51,11 +44,8 @@ export class PikeminnowRocket {
     this.root.add(this.fish, this.tether);
     this.root.visible = false;
   }
-  get active() {
-    return this.running;
-  }
   /** Which part of the ride it's in (while active). */
-  get phase(): TowPose["phase"] {
+  get phase(): Phase {
     return this.t < CATCH ? "catch" : this.t < CATCH + WARP ? "warp" : "drop";
   }
   /** Where the slipstream spits PJ out; set by start. */
@@ -77,12 +67,12 @@ export class PikeminnowRocket {
     this.root.visible = false;
   }
   /** Advances the ride; returns PJ's pose, or null once PJ has touched down (the game then drops the rider). */
-  update(dt: number, groundAt: (x: number) => number, angleAt: (x: number) => number): TowPose | null {
+  update(dt: number, groundAt: (x: number) => number, angleAt: (x: number) => number): CarryPose | null {
     if (!this.running) return null;
     this.t += dt;
     const t = this.t,
       prevX = this.pj.x;
-    let phase: TowPose["phase"] = "catch",
+    let phase: Phase = "catch",
       warp = 0,
       pitch = 0.08;
     const touchX = this.dropX - T.maxSpeed * DROP;
@@ -127,7 +117,7 @@ export class PikeminnowRocket {
       bars = new THREE.Vector3(this.pj.x + 0.7, this.pj.y + 1.35, 0.1);
     this.tether.visible = phase !== "drop";
     this.tether.geometry.setFromPoints([strap, bars]);
-    return { x: this.pj.x, y: this.pj.y, pitch, speed: Math.abs(this.pj.x - prevX) / Math.max(dt, 1e-3), warp, phase };
+    return { x: this.pj.x, y: this.pj.y, pitch, speed: Math.abs(this.pj.x - prevX) / Math.max(dt, 1e-3), warp, dropping: phase === "drop" };
   }
   /** Where the fish rides relative to PJ once hooked on. */
   private anchor() {

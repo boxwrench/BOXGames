@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRider, step, NO_ACTIONS, type Actions, type Rider, type SimEvent } from "./rider";
+import { TrackGen } from "../track/generate";
+import { botActions } from "./bot";
 import { Track } from "../track/track";
 import { T } from "../tuning";
 const dt = 1 / T.simHz,
@@ -210,4 +212,27 @@ test("two grabs in one air without letting go in between both count", () => {
     events = run(r, t, (r) => ({ ...NO_ACTIONS, grab: [r.airTime < 0.6, r.airTime >= 0.6 && r.airTime < 1.1, false] }), 4, (r) => r.state !== "air"),
     land = events.find((e) => e.type === "land");
   assert.deepEqual(land?.type === "land" && land.tricks.map((k) => k.kind === "grab" && k.grab), [0, 1]);
+});
+test("light gravity hangs PJ in the air longer and still brings them down on the ramp", () => {
+  const ride = (gravity: number) => {
+    let air = 0,
+      bails = 0,
+      lands = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = new TrackGen(seed);
+      g.ensure(1200);
+      const r = createRider();
+      Object.assign(r, { y: g.track.heightAt(r.x), gravity });
+      for (let i = 0; i < 30 * T.simHz && r.x < 800; i++)
+        for (const e of step(r, botActions(r, g.track), g.track, 1 / T.simHz)) {
+          if (e.type === "land") (air += e.airTime), lands++;
+          if (e.type === "bail") bails++;
+        }
+    }
+    return { air: air / lands, bails, lands };
+  };
+  const normal = ride(1),
+    light = ride(0.6);
+  assert.ok(light.air > normal.air * 1.25, `${light.air} vs ${normal.air}`);
+  assert.ok(light.bails <= light.lands * 0.02, `${light.bails} bails in ${light.lands} landings`);
 });

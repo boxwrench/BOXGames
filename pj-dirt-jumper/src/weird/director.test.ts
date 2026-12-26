@@ -47,3 +47,12 @@ test("same seed, same omens", () => {
     b = new Director(99);
   for (let i = 0; i < 20; i++) assert.equal(a.update(1e9)!.omen.kind, b.update(1e9)!.omen.kind);
 });
+test("the badge names the strongest buff running", () => {
+  const d = new Director(1);
+  assert.equal(new Director(1).badge, undefined);
+  for (let i = 0; i < 4; i++) d.update(1e9);
+  assert.equal(d.badge?.text, "LAND TROUT ×1.5");
+  d.update(1e9);
+  assert.equal(d.badge?.text, "DIVINE BITE ×2");
+  for (const o of OMENS) if (o.mult !== 1) assert.ok(o.badge?.endsWith(`×${o.mult}`), o.kind);
+});

@@ -7,6 +7,7 @@ import landTroutPhoto from "../assets/landtrout.webp";
 import { softTexture, type FX } from "../render/fx";
 import type { Sound } from "../audio/sound";
 import type { Hud } from "../ui/hud";
+import { discard } from "../render/discard";
 import type { Backdrop } from "../render/backdrop";
 const texture = (c: HTMLCanvasElement) => {
   const t = new THREE.CanvasTexture(c);
@@ -20,6 +21,8 @@ interface Stage {
   sound: Sound;
   fx: FX;
   backdrop: Backdrop;
+  /** Shakes the camera by up to this many metres, fading fast. */
+  shake: (metres: number) => void;
   /** Screen position of a world point, for DOM effects. */
   screen: (x: number, y: number, z?: number) => { x: number; y: number };
 }
@@ -139,7 +142,7 @@ export class Omens {
         g.rotation.z = Math.sin(r.t * 1.1) * 0.06;
         return 0;
       },
-      () => this.root.remove(g),
+      () => discard(g),
     );
   }
   /** The lifelike bluegill slides in to tell PJ it's proud of them. */
@@ -192,13 +195,13 @@ export class Omens {
             this.stage.fx.sparks(f.s.position, 10, "#8ff7ff", 0.5);
             this.stage.sound.play("splash");
           }
-          if (f.life <= 0) this.root.remove(f.s);
+          if (f.life <= 0) discard(f.s);
         }
         for (let i = fish.length - 1; i >= 0; i--) if (fish[i].life <= 0) fish.splice(i, 1);
         return caught;
       },
       () => {
-        for (const f of fish) this.root.remove(f.s);
+        for (const f of fish) discard(f.s);
       },
     );
   }
@@ -233,9 +236,7 @@ export class Omens {
         return 0;
       },
       () => {
-        this.root.remove(fish);
-        fish.geometry.dispose();
-        fish.material.dispose();
+        discard(fish);
       },
     );
   }
@@ -289,10 +290,7 @@ export class Omens {
         return 0;
       },
       () => {
-        this.stage.backdrop.sunGroup.remove(god, aura, kid);
-        kid.material.dispose();
-        god.material.dispose();
-        aura.material.dispose();
+        discard(god, aura, kid);
       },
     );
   }
@@ -344,7 +342,7 @@ export class Omens {
       () => {
         scene.background = oldBg;
         fog.color.copy(oldFog);
-        for (const s of [...school, ...bubbles]) this.root.remove(s);
+        for (const s of [...school, ...bubbles]) discard(s);
       },
     );
   }
@@ -388,7 +386,7 @@ export class Omens {
         if (yank > 0 && yank < 0.05) this.stage.sound.play("reel");
         return 0;
       },
-      () => this.root.remove(g),
+      () => discard(g),
     );
   }
   /** Giant lures drift across the sky; low ones cross PJ's path and can be snagged for points. */
@@ -432,14 +430,14 @@ export class Omens {
           }
           if (!l.live || l.s.position.x < this.stage.camera.position.x - 150) {
             l.live = false;
-            this.root.remove(l.s);
+            discard(l.s);
           }
         }
         for (let i = lures.length - 1; i >= 0; i--) if (!lures[i].live) lures.splice(i, 1);
         return caught;
       },
       () => {
-        for (const l of lures) this.root.remove(l.s);
+        for (const l of lures) discard(l.s);
       },
     );
   }
@@ -499,15 +497,14 @@ export class Omens {
         });
         // The ground itself wriggles.
         if (r.t < 4) {
-          this.stage.camera.position.y += Math.sin(r.t * 40) * 0.06;
+          this.stage.shake(0.12);
           if (Math.random() < 0.3) this.stage.fx.dust(new THREE.Vector3(pj.x + 6 + Math.random() * 30, groundAt(pj.x + 20), -3), 1, { size: 1.6, spread: 2, rise: 1, life: 1, color: "#9a6a40" });
         }
         if (r.t > 4 && r.t - dt <= 4) this.stage.sound.play("choir");
         return 0;
       },
       () => {
-        this.root.remove(worms, ...beams);
-        worms.dispose();
+        discard(worms, ...beams);
       },
     );
   }

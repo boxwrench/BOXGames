@@ -40,8 +40,8 @@ physics; multiplayer.
 ## Phone first
 
 - Every move is designed for two thumbs, then mapped to keys. Left thumb: pump, dive, spin, balance. Right thumb: tricks.
-- The left thumb works anywhere on the left half of the screen, not just on the drawn pad, and drags are measured from
-  where it lands. Nothing needs a precise target or a third finger.
+- The left thumb works anywhere on the left half of the screen, not just on the drawn pad. It never drags:
+  flips and wheelies have their own ↺ / ↻ buttons beside it. Nothing needs a third finger.
 - The cast button appears only when a target is in reach, so there are normally three buttons, not four.
 - Timing windows are tuned with touch delay in mind. Buttons are at least 64 px and clear of the safe areas.
 - PJ and the next landing must both be readable on a phone, in landscape and portrait. HUD text is sized there first.
