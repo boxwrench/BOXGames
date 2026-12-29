@@ -211,8 +211,10 @@ function ride(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
       boost = manual ? r.pop : T.autoPop,
       y = track.heightAt(jump.lipX),
       vx = r.v * Math.cos(angle),
-      vy = r.v * Math.sin(angle) + boost,
-      flown = steer(jump, jump.lipX, y, vx, vy, track, manual && r.pop > T.popBoost, airGravity(r));
+      up = r.v * Math.sin(angle) + boost,
+      high = manual ? highArc(jump, jump.lipX, y, vx, up, airGravity(r)) : undefined,
+      vy = high?.vy ?? up,
+      flown = high?.vx ?? steer(jump, jump.lipX, y, vx, up, track, airGravity(r));
     Object.assign(r, {
       ...freshAir(),
       x: jump.lipX,
@@ -261,12 +263,26 @@ function endWheelie(r: Rider, events: SimEvent[], looped = false) {
   if (r.wheelie && (looped || r.wheelieTime >= T.wheelieMin)) events.push({ type: "wheelie", dir: r.wheelie > 0 ? "back" : "front", seconds: r.wheelieTime, looped });
   r.wheelie = r.tilt = r.wheelieTime = 0;
 }
+/** A popped jump with a high line goes up to it, with whatever extra kick that takes; undefined = no high line, or too slow. */
+export function highArc(jump: Jump, x0: number, y0: number, vx: number, vy: number, gravity: number) {
+  if (!jump.deck || Math.hypot(vx, vy) < T.deckSpeed) return undefined;
+  const dx = jump.deck.x0 + 1.5 - x0,
+    drop = y0 - jump.deck.line.heightAt(jump.deck.x0 + 1.5);
+  for (let lift = vy; lift <= vy + T.deckKick; lift += 0.25) {
+    const disc = lift * lift + 2 * gravity * drop;
+    if (disc < 0) continue;
+    const fall = Math.sqrt(disc),
+      v = (dx * gravity) / (lift + fall);
+    // Fast enough to get there, and coming down steeper than the ramp's own nose, so PJ lands on it and not into it.
+    if (v <= vx * (1 + T.steer) && fall / v > 0.78) return { vx: v, vy: lift };
+  }
+  return undefined;
+}
 /**
  * Lip magnetism: adjusts horizontal speed (never lift) so an arc from (x0, y0) comes down on the landing ramp, at the
- * point nearest PJ's natural arc: faster riders land farther along it but never past it. A perfect pop with speed is
- * sent to the jump's high line instead. Lift still decides airtime (and so tricks) and the landing angle.
+ * point nearest PJ's natural arc: faster riders land farther along it but never past it. (High lines: see highArc.) Lift still decides airtime (and so tricks) and the landing angle.
  */
-export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number, track: Track, high = false, gravity: number = T.airGravity) {
+export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number, track: Track, gravity: number = T.airGravity) {
   const aim = jump.aim;
   if (!aim) return vx;
   /** Horizontal speed that brings the arc down at (x, y). */
@@ -274,11 +290,6 @@ export function steer(jump: Jump, x0: number, y0: number, vx: number, vy: number
     const disc = vy * vy + 2 * gravity * (y0 - y);
     return disc < 0 ? NaN : ((x - x0) * gravity) / (vy + Math.sqrt(disc));
   };
-  if (high && jump.deck && Math.hypot(vx, vy) >= T.deckSpeed) {
-    const x = jump.deck.x0 + 1.5,
-      v = need(x, jump.deck.line.heightAt(x));
-    if (v <= vx * (1 + T.steer)) return v;
-  }
   let best = vx;
   const help = T.steer + (T.steerDeep - T.steer) * Math.min(1, jump.lipX / T.steerDeepAt),
     end = jump.rampEnd ?? jump.landX;
@@ -331,7 +342,9 @@ function fly(r: Rider, a: Actions, track: Track, dt: number): SimEvent[] {
     const jump = track.nextJump(r.lipX);
     if (jump) {
       const vx = r.vx + r.heldBack;
-      r.vx = steer(jump, r.x, r.y, vx, r.vy, track, false, airGravity(r));
+      const high = highArc(jump, r.x, r.y, vx, r.vy, airGravity(r));
+      r.vx = high?.vx ?? steer(jump, r.x, r.y, vx, r.vy, track, airGravity(r));
+      r.vy = high?.vy ?? r.vy;
       r.heldBack = Math.max(0, vx - r.vx);
     }
     events.push({ type: "pop", perfect: false });

@@ -101,6 +101,10 @@ export class Game {
   private snagged = false;
   private bailReason: BailReason = "sideways";
   private bailLine = "";
+  /** An early cast press counts until this clock time; whether its line is already out; and whether PJ has cast this run. */
+  private castUntil = 0;
+  private lineOut = false;
+  private castBefore = false;
   private frozen = false;
   private ended = false;
   private midTrick = false;
@@ -186,6 +190,8 @@ export class Game {
     this.trout.clear();
     this.input.takeCast();
     this.input.dropTaps();
+    this.castUntil = 0;
+    this.castBefore = false;
     this.tryIn = 4;
     this.rocketAt = -99;
     this.prev = { x: this.rider.x, y: this.rider.y, pitch: this.rider.pitch };
@@ -477,23 +483,40 @@ export class Game {
       arc = target && slingArc(track, r.x, r.y, airGravity(r));
     return target && arc ? { target, arc } : undefined;
   }
-  /** Offers a cast when something is in reach, and does it when the button goes down. */
+  /** A cast with nothing in reach yet: the line still goes out, and it hooks the next thing that comes close enough in time. */
+  private practiceCast(r: Rider, track: Track) {
+    this.lineOut = true;
+    this.casts.hook(r.x + 9, r.y + 5);
+    this.sound.play("reel");
+    let coming = false;
+    for (let j = track.nextJump(r.x - 30); j && j.lipX < r.x + T.castAhead; j = track.nextJump(j.lipX + 0.01)) coming ||= !!j.target && !j.target.used && j.target.x > r.x;
+    if (coming) return;
+    const p = this.screen(r.x + 3, r.y + 4);
+    this.hud.floater(this.lines.pick("noBite", this.depth), p.x, p.y, false);
+  }
+  /** Offers a cast when something is in reach, and does it when the button goes down (or went down just before). */
   private updateCast(r: Rider, track: Track) {
-    const pressed = this.input.takeCast(),
-      now = this.castable(r, track);
-    if (!now) return this.hud.cast(null);
-    const free = !!now.bait,
+    if (this.input.takeCast() && (r.state === "riding" || r.state === "air") && !this.carry.active) this.castUntil = this.clock + T.castWait;
+    const now = this.castable(r, track),
+      pressed = this.clock < this.castUntil;
+    if (!pressed) this.lineOut = false;
+    if (!now) {
+      if (pressed && !this.lineOut) this.practiceCast(r, track);
+      return this.hud.cast(null);
+    }
+    const free = !!now.bait || !this.castBefore,
       ready = free || this.score.flow >= T.castFlow,
       spot = now.bait ?? now.target,
       p = this.screen(spot.x, spot.y);
     this.hud.cast({ ...p, free, ready });
     if (!pressed && !(this.autopilot === "tricks" && ready)) return;
+    this.castUntil = 0;
     if (now.bait) return this.takeBait(r, track);
-    if (!this.score.spendFlow(T.castFlow)) {
+    if (!free && !this.score.spendFlow(T.castFlow)) {
       this.hud.floater(this.lines.pick("noFlow", this.depth), p.x, p.y, false);
       return;
     }
-    now.target.used = true;
+    now.target.used = this.castBefore = true;
     sling(r, now.arc);
     this.score.cast();
     this.casts.hook(now.target.x, now.target.y);
@@ -693,6 +716,7 @@ export class Game {
       sx: rect.left + ((p.x + 1) * rect.width) / 2,
       sy: rect.top + ((1 - p.y) * rect.height) / 2,
       loaded: r.preload > 0.6,
+      high: !!jump.deck && r.v >= T.deckSpeed,
       window: T.popWindow,
       perfect: T.perfectPopWindow,
     });
@@ -827,6 +851,7 @@ export class Game {
     this.hud.warp.update(this.carry.warp, real);
     this.fx.update(elapsed, (gx) => track.heightAt(gx));
     this.trackView.update(x);
+    if (r.state === "riding") this.trackView.liftDecks(r.x, !!r.deck, elapsed);
     // Towed, the world rushes by at rocket speed but the camera stays locked tight on PJ and the ride.
     if (this.carry.warp > 0) this.cam.snap();
     this.cam.update(x, y, track.heightAt(x), this.carry.active ? Math.min(speed, 16) : speed, real, innerHeight > innerWidth, this.carry.carriedBy(this.reel));

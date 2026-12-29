@@ -26,10 +26,10 @@ npm run build
 | Backflip / frontflip | ← / → (A / D) | ↺ / ↻ buttons | left stick |
 | Tricks: mash for more, hold to milk one, stop when it says LAND! | ↑ or ↓ (W / J / K / L) | 🐟 TRICK button | X, Y or B |
 | Wheelie / nose wheelie (feather it, or PJ loops out) | ← / → while riding | ↺ / ↻ while riding | left stick |
-| Cast at something in reach (costs 2 Flow; the giant hook is free) | Shift (or C) | 🪝 button, when it appears | RB |
+| Cast at something in reach (costs 1 Flow; the first of a run and the giant hook are free) | Shift, C or E | 🪝 button, when it appears | RB |
 | Restart | R / Enter | button | — |
 
-Land with the bike lined up with the slope; stop doing tricks before touchdown. A perfect pop with speed can reach a **high line** (dock, log or boat). The first crash or stall is a **snag**: PJ loses Flow and rides on, but another before the frayed line mends (10–25 s) ends the run. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` mashes tricks).
+Land with the bike lined up with the slope; stop doing tricks before touchdown. Where a POP! sign stands by the lip, any real pop at 40 km/h or more goes up to a **high line** (dock, log or boat); stay low and it floats up out of the way. The first crash or stall is a **snag**: PJ loses Flow and rides on, but another before the frayed line mends (10–25 s) ends the run. **M** mutes. `?autopilot` lets the reference bot ride (`?autopilot=tricks` mashes tricks).
 
 **One TRICK button.** Nobody picks a trick: each tap does whatever suits the moment (going up, at the top, coming down, mid-flip, underwater, off the trout, on the hook, behind the rocket), and the more taps in one air, the stranger they get: No-Hander, Quick Nap, Picnic, Bath Time, Three-PJ Pinwheel. It works through ones you haven't seen lately, and airs get made-up names ("Rubbery Picnic"). The list and the picker are in `src/sim/tricks.ts`, poses in `src/render/trickPoses.ts`, props in `src/render/trickProps.ts`.
 

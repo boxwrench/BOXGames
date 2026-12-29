@@ -63,7 +63,7 @@ export class Hud {
       <div class="pad" data-pad aria-label="Hold to pump, or to dive in the air"><i data-stroke><span>HOLD · PUMP<br>AIR · DIVE</span></i></div>
       <div class="flips">${FLIPS.map((f) => `<button data-flip aria-label="${f.name}"><span>${f.icon}</span><b>${f.air}</b><kbd>${f.key}</kbd></button>`).join("")}</div>
       <button class="tricks" data-trick aria-label="Trick"><span>🐟</span><b>TRICK!</b><kbd>↑</kbd></button>
-      <button class="cast" data-cast aria-label="Cast"><span>🪝</span><b>CAST!</b><small></small><kbd>SHIFT</kbd></button>
+      <button class="cast" data-cast aria-label="Cast"><span>🪝</span><b>CAST!</b><small></small><kbd>SHIFT or C</kbd></button>
       <div class="reticle" data-reticle><i></i></div>
       <p class="tip" data-tip><span class="kb">Push <kbd>Space</kbd> down each slope, then let go · let go on the lip to <b>pop</b> · <kbd>←</kbd><kbd>→</kbd> flip · mash <kbd>↑</kbd> for tricks</span><span class="touch">Push down slopes · let go on the lip to <b>pop</b><br>In the air: ↺ ↻ flip · mash 🐟 for tricks</span></p>
       <p class="warn" data-warn>PUMP IT, PJ!</p>
@@ -77,7 +77,7 @@ export class Hud {
         <p class="t-best" data-t-best></p>
         <div class="t-controls">
           <span class="kb"><kbd>Space</kbd> push down slopes · let go on the lip to pop · hold in the air to dive</span><span class="kb"><kbd>←</kbd><kbd>→</kbd> flip</span><span class="kb">Mash <kbd>↑</kbd> in the air for tricks, hold it to milk one · stop before you land!</span><span class="kb">Tap <kbd>←</kbd> while riding to hold a wheelie · mix tricks for big lines</span>
-          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Mash TRICK in the air, hold to milk one · stop before you land!</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span><span class="touch">🪝 appears near things to hook: cast for a second air</span><span class="kb"><kbd>Shift</kbd> casts at things in reach for a second air (costs 2 Flow)</span>
+          <span class="touch">Left thumb: push down each slope, let go to pop</span><span class="touch">In the air: ↺ ↻ to flip, hold PUMP to dive</span><span class="touch">Mash TRICK in the air, hold to milk one · stop before you land!</span><span class="touch">Tap ↺ while riding to wheelie · mix it up!</span><span class="touch">🪝 appears near things to hook: cast for a second air</span><span class="kb"><kbd>Shift</kbd> or <kbd>C</kbd> near a bobber, duck or fish: cast for a second air (first one's free)</span>
         </div>
         <button class="install hidden" data-install>📲 Install on this device</button>
         <p class="install-hint hidden" data-install-hint>📲 To install: tap <b>Share</b>, then <b>Add to Home Screen</b></p>
@@ -226,7 +226,7 @@ export class Hud {
    * The ring over the next lip: shrinks onto it as PJ arrives. t = seconds to the lip (null hides it).
    * It says HOLD until the pop window, then LET GO!, turning gold in the perfect window.
    */
-  popCue(cue: { t: number; sx: number; sy: number; loaded: boolean; window: number; perfect: number } | null) {
+  popCue(cue: { t: number; sx: number; sy: number; loaded: boolean; high: boolean; window: number; perfect: number } | null) {
     const el = $(this.el, "[data-popcue]");
     if (!cue) {
       el.classList.remove("show");
@@ -238,7 +238,7 @@ export class Hud {
     el.style.left = `${cue.sx}px`;
     el.style.top = `${cue.sy}px`;
     el.style.setProperty("--k", String(1 + Math.max(0, cue.t - cue.perfect) * 2.2));
-    el.querySelector("b")!.textContent = inWindow ? "LET GO!" : cue.loaded ? "READY…" : "HOLD";
+    el.querySelector("b")!.textContent = inWindow ? "LET GO!" : cue.high ? "HIGH LINE: HOLD" : cue.loaded ? "READY…" : "HOLD";
   }
   /** Tints the world while PJ is under the lake. */
   lake(on: boolean) {

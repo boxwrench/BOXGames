@@ -3,7 +3,7 @@ const PUMP_KEYS = ["Space", "KeyS"],
   BACK_KEYS = ["ArrowLeft", "KeyA"],
   FRONT_KEYS = ["ArrowRight", "KeyD"],
   TRICK_KEYS = ["ArrowUp", "ArrowDown", "KeyW", "KeyJ", "KeyK", "KeyL"],
-  CAST_KEYS = ["ShiftLeft", "ShiftRight", "KeyC"],
+  CAST_KEYS = ["ShiftLeft", "ShiftRight", "KeyC", "KeyE"],
   GAME_KEYS = [...PUMP_KEYS, ...BACK_KEYS, ...FRONT_KEYS, ...TRICK_KEYS];
 /**
  * Keyboard: Space pumps/pops, ←/→ flip, ↑ or ↓ does tricks. WASD and J/K/L work too. Fresh taps are counted by Input.
@@ -69,7 +69,8 @@ export class Input {
     const wired: [HTMLElement, Hold][] = [[pad, this.pump], ...this.flips.map((h, i): [HTMLElement, Hold] => [flipButtons[i], h]), [trickButton, this.trick]];
     win.addEventListener("keydown", (e) => {
       if (GAME_KEYS.includes(e.code)) e.preventDefault();
-      if (CAST_KEYS.includes(e.code) && !e.repeat) this.cast = true;
+      // Some keyboards and remote desktops only name Shift in `key`.
+      if ((CAST_KEYS.includes(e.code) || e.key === "Shift") && !e.repeat) this.cast = true;
       if (TRICK_KEYS.includes(e.code) && !e.repeat) this.taps++;
       this.keys.add(e.code);
     });

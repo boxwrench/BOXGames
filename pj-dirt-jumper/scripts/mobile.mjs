@@ -159,14 +159,16 @@ for (const name of DEVICES) {
   if (cast[".cast"].w < 64 || cast[".cast"].x < 0 || cast[".cast"].x + cast[".cast"].w > vp.width) fail(`cast button small or off screen ${JSON.stringify(cast[".cast"])}`);
   await page.screenshot({ path: `smoke-out/mobile-${slug}-cast.png` });
   const castAt = { x: cast[".cast"].x + cast[".cast"].w / 2, y: cast[".cast"].y + cast[".cast"].h / 2 };
-  for (const [flow, thrown] of [[1, false], [5, true]]) {
+  for (const [flow, thrown] of [[0, false], [5, true]]) {
     await aim(flow);
+    // Past the free first one.
+    await page.evaluate(() => (window.game.castBefore = true));
     await responds(() => document.querySelector(".cast.show"));
     await touch("touchStart", castAt.x, castAt.y);
     await touch("touchEnd");
     const slung = thrown ? await responds(() => window.game.rider.slung) : (await sleep(250), await page.evaluate(() => window.game.rider.slung));
     if (slung !== thrown) fail(`casting with ${flow} Flow ${thrown ? "didn't throw" : "threw"} PJ`);
-    if (thrown && (await page.evaluate(() => window.game.score.flow)) !== 3) fail("a cast didn't cost 2 Flow");
+    if (thrown && (await page.evaluate(() => window.game.score.flow)) !== 4) fail("a cast didn't cost 1 Flow");
   }
   // Riding: the back button wheelies, the pump thumb never does.
   const roll = () => page.evaluate(() => { const g = window.game; g.reset(); Object.assign(g.rider, { x: 26, v: 9 }); });

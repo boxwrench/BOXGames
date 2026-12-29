@@ -129,7 +129,7 @@ test("going too fast never lands flat: any extra speed, any pop, still comes dow
             y = g.track.heightAt(j.lipX),
             vy = v * Math.sin(angle) + lift,
             r = Object.assign(createRider(), { state: "air", x: j.lipX, y, lipX: j.lipX, vy, popped: true, pitch: angle });
-          r.vx = steer(j, j.lipX, y, v * Math.cos(angle), vy, g.track, lift > T.popBoost);
+          r.vx = steer(j, j.lipX, y, v * Math.cos(angle), vy, g.track);
           for (let i = 0; i < 12 * T.simHz && r.state === "air"; i++) step(r, NO_ACTIONS, g.track, 1 / T.simHz);
           const slope = (r.deck?.line ?? g.track).angleAt(r.x);
           assert.ok(slope < T.downslope, `seed ${seed} ${j.kind} +${more} m/s lift ${lift}: landed on ${slope.toFixed(2)} at ${(r.x - j.landX).toFixed(1)} m past`);
@@ -151,4 +151,53 @@ test("high lines are there to find, only by popping perfectly, and roll back ont
     }
   }
   assert.ok(found > 30, `${found} high lines ridden`);
+});
+test("any real pop reaches the high lines, rushed or perfect, and riding off them is safe", () => {
+  for (const popAt of [0.05, 0.15, 0.25]) {
+    let decks = 0,
+      hit = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = new TrackGen(seed),
+        r = createRider();
+      g.ensure(3000);
+      r.y = g.track.heightAt(r.x);
+      let on = -Infinity;
+      for (let i = 0; i < 300 * T.simHz && r.x < 2600 && (r.state === "riding" || r.state === "air"); i++) {
+        const next = r.state === "riding" ? g.track.nextJump(r.x) : undefined;
+        for (const e of step(r, botActions(r, g.track, popAt), g.track, 1 / T.simHz)) {
+          if (e.type === "takeoff" && next?.deck) decks++;
+          if (e.type === "deck") {
+            hit++;
+            on = r.x;
+          }
+          assert.ok(e.type !== "bail" || r.x - on > 60, `seed ${seed}: crashed off a high line at ${r.x.toFixed(0)}`);
+        }
+      }
+    }
+    assert.ok(hit > decks * 0.9, `pop ${popAt} s early: ${hit} of ${decks}`);
+  }
+});
+test("high lines are for ordinary riders too: a pop at any speed from 40 to 80 km/h gets up there and lands safely", () => {
+  let tries = 0,
+    up = 0,
+    crashed = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = new TrackGen(seed);
+    g.ensure(3400);
+    for (const j of g.track.jumps.filter((j) => j.deck && j.lipX < 3000))
+      for (const v of [12, 14, 16, 19, 22]) {
+        const x = j.lipX - 6,
+          climb = g.track.heightAt(j.lipX - 0.01) - g.track.heightAt(x),
+          // Set off so that PJ reaches the lip at speed v.
+          r = Object.assign(createRider(), { x, y: g.track.heightAt(x), v: Math.sqrt(v * v + 2 * T.gravity * Math.max(0, climb)) });
+        let on = false;
+        tries++;
+        for (let i = 0; i < 8 * T.simHz && r.x < j.deck!.x1 + 15; i++) for (const e of step(r, botActions(r, g.track), g.track, 1 / T.simHz)) {
+          if (e.type === "deck") on = true;
+          if (e.type === "bail") crashed++;
+        }
+        if (on) up++;
+      }
+  }
+  assert.ok(up > tries * 0.95 && crashed <= tries * 0.005, `${up} up of ${tries}, ${crashed} crashed`);
 });

@@ -13,6 +13,30 @@ const rockMat = new THREE.MeshStandardMaterial({ color: "#7a6478", roughness: 0.
 const woodMat = new THREE.MeshStandardMaterial({ color: "#8a5a36", roughness: 0.9 });
 const pineMat = new THREE.MeshStandardMaterial({ color: "#244a33", roughness: 0.95, flatShading: true });
 const lipWood = new THREE.MeshStandardMaterial({ color: "#d9a066", roughness: 0.7 });
+const arrowMat = new THREE.MeshBasicMaterial({ color: "#c6ff3d" });
+let signMat: THREE.MeshBasicMaterial | undefined;
+/** "POP! ⬆": painted once, on first use. */
+const highSign = () => {
+  if (signMat) return signMat;
+  const el = document.createElement("canvas"),
+    c = el.getContext("2d")!;
+  el.width = 256;
+  el.height = 192;
+  c.fillStyle = "#1b1233";
+  c.fillRect(0, 0, 256, 192);
+  c.strokeStyle = c.fillStyle = "#c6ff3d";
+  c.lineWidth = 12;
+  c.strokeRect(8, 8, 240, 176);
+  c.font = "900 62px sans-serif";
+  c.textAlign = "center";
+  c.fillText("POP!", 128, 166);
+  c.beginPath();
+  for (const [x, y] of [[128, 22], [190, 74], [150, 74], [150, 104], [106, 104], [106, 74], [66, 74]]) c.lineTo(x, y);
+  c.fill();
+  const t = new THREE.CanvasTexture(el);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (signMat = new THREE.MeshBasicMaterial({ map: t }));
+};
 const deckWood = ["#c08a55", "#a87445"].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
 const hullMat = new THREE.MeshStandardMaterial({ color: "#efe3d0", roughness: 0.4 });
 const stripeMat = new THREE.MeshStandardMaterial({ color: "#ff4fa3", roughness: 0.4 });
@@ -212,7 +236,7 @@ export class TrackView {
       bush.position.set(x, this.track.heightAt(x) - 2.4 - rand(), 5 + rand() * 2);
       g.add(bush);
     }
-    for (const jump of this.track.jumps) if (jump.lipX >= x0 && jump.lipX < x0 + CHUNK) g.add(this.lip(jump.lipX));
+    for (const jump of this.track.jumps) if (jump.lipX >= x0 && jump.lipX < x0 + CHUNK) g.add(this.lip(jump.lipX, !!jump.deck));
     for (const { deck } of this.track.jumps) if (deck && deck.x0 >= x0 && deck.x0 < x0 + CHUNK) g.add(this.deck(deck));
     return g;
   }
@@ -220,6 +244,17 @@ export class TrackView {
   private deck({ kind, x0, x1, line }: Deck) {
     const g = new THREE.Group(),
       n = Math.max(2, Math.ceil((x1 - x0) / 0.8));
+    g.name = "deck";
+    g.userData.x0 = x0;
+    // Arrows showing where to come down.
+    for (let k = 0; k < 3; k++)
+      for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(unitBox, arrowMat);
+        arm.scale.set(1.1, 0.2, 0.3);
+        arm.position.set(x0 + 1.5 + side * 0.36, line.heightAt(x0 + 1.5) + 2 + k * 0.7, 0);
+        arm.rotation.z = side * 0.7;
+        g.add(arm);
+      }
     for (let k = 0; k < n; k++) {
       const a = x0 + ((x1 - x0) * k) / n,
         b = x0 + ((x1 - x0) * (k + 1)) / n,
@@ -258,8 +293,17 @@ export class TrackView {
     g.add(edge);
     return g;
   }
+  /** PJ is going underneath: the high line floats up out of the way, so nobody rides through its low end. */
+  liftDecks(x: number, on: boolean, dt: number) {
+    for (const chunk of this.chunks.values())
+      for (const g of chunk.children) {
+        if (g.name !== "deck") continue;
+        if (!on && x > g.userData.x0 - 5 && x < g.userData.x0 + 40) g.userData.missed = true;
+        if (g.userData.missed) g.position.y = Math.min(9, g.position.y + dt * 14);
+      }
+  }
   /** A wooden lip plank with a glowing edge and two flags, so riders can see exactly where to pop. */
-  private lip(lipX: number) {
+  private lip(lipX: number, high: boolean) {
     const g = new THREE.Group(),
       angle = this.track.angleAt(lipX - 0.01),
       y = this.track.heightAt(lipX),
@@ -282,6 +326,15 @@ export class TrackView {
       flag.position.set(0.03, 2.2, side * (HALF + 0.35));
       g.add(pole, flag);
     });
+    if (high) {
+      // A big arrow on the far side: this one goes up to a high line.
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.95), highSign()),
+        post = new THREE.Mesh(unitBox, poleMat);
+      post.scale.set(0.12, 3.4, 0.12);
+      post.position.set(-3, 1.2, -HALF - 0.9);
+      sign.position.set(-3, 3.4, -HALF - 0.8);
+      g.add(post, sign);
+    }
     return g;
   }
 }

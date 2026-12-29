@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { TRICKS } from "../sim/tricks";
 import { POSES, ridingPose, type Pose } from "./trickPoses";
-import { TrickProps } from "./trickProps";
+import { TrickProps, chromeMat, swimmer } from "./trickProps";
 const UP = new THREE.Vector3(0, 1, 0),
   FACING = new THREE.Vector3(0, 0, 1);
 export const WHEEL_RADIUS = 0.34;
@@ -63,6 +63,9 @@ function joint(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, bend:
 }
 /** Tricks swell PJ up like a cartoon, more the weirder they are, so they read on a small screen. */
 const SWELL = [1.1, 1.3, 1.5];
+/** Tricks where the bike has turned into something else, and where PJ's legs have. */
+const NO_BIKE = new Set(["umbrella", "bikefish", "bath", "bait", "limo", "surf", "mermaid", "figurehead"]),
+  NO_LEGS = new Set(["mermaid", "bait", "taffy", "nap"]);
 interface Tumbler {
   obj: THREE.Object3D;
   vel: THREE.Vector2;
@@ -94,13 +97,13 @@ export class RiderView {
   private props = new TrickProps();
   /** The pose on screen, always easing toward the wanted one, so any trick flows into any other. */
   private now: Pose = ridingPose(0);
-  /** How far apart the wheels are pulled (Stretch Limo), and PJ's size (Fun Size). */
-  private stretch = 0;
+  /** PJ's size (tricks swell him, Fun Size shrinks him). */
   private size = 1;
-  private lay = 0;
+  /** Shoes, knees, gloves and elbows, left then right. */
+  private ends: THREE.Mesh[] = [];
   /** Two more PJs for the Pinwheel, copied from the real one part by part. */
   private twins: { root: THREE.Group; pairs: [THREE.Object3D, THREE.Object3D][] }[] = [];
-  private chrome = mat("#dfeaf5", 0.12);
+  private chrome = chromeMat();
   private plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private whip = 0;
   private bars = 0;
@@ -155,6 +158,15 @@ export class RiderView {
       limb.castShadow = true;
       this.body.add(limb);
       this.limbs.push(limb);
+    }
+    const glove = mat("#fff4e0", 0.7),
+      shoeMat = mat("#e23b2e", 0.5);
+    for (let k = 0; k < 8; k++) {
+      const kind = k < 4 ? (k % 2 ? "knee" : "shoe") : k % 2 ? "elbow" : "glove",
+        end = new THREE.Mesh(kind === "shoe" ? new THREE.CapsuleGeometry(0.095, 0.17, 5, 12).rotateZ(Math.PI / 2).translate(0.05, 0, 0) : new THREE.SphereGeometry({ knee: 0.092, elbow: 0.07, glove: 0.1 }[kind], 12, 10), { shoe: shoeMat, knee: pants, elbow: tee, glove }[kind]);
+      end.castShadow = true;
+      this.body.add(end);
+      this.ends.push(end);
     }
     this.torso = ink(new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.55, 6, 14), tee), [1.14, 1.02, 1.14]);
     this.torso.castShadow = true;
@@ -215,22 +227,10 @@ export class RiderView {
       this.gear.push(g);
       this.pack.add(g);
     }
-    // Held by the tail, so the slap has some reach.
-    const slapBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), mat("#5a8fc4", 0.35)),
-      belly = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), mat("#ff9a3c", 0.4)),
-      slapTail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.28, 4), mat("#ff9a3c", 0.4)),
-      eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
-    slapBody.scale.set(1.7, 0.78, 0.4);
-    slapBody.position.x = 0.5;
-    belly.scale.set(1.6, 0.68, 0.45);
-    belly.position.set(0.52, -0.075, 0);
-    // Wide end back toward PJ's fist.
-    slapTail.rotation.z = -Math.PI / 2;
-    slapTail.scale.z = 0.4;
-    slapTail.position.x = 0.12;
-    eye.position.set(0.72, 0.06, 0.09);
-    slapBody.castShadow = true;
-    this.slapper.add(slapBody, belly, slapTail, eye);
+    // Held by the tail, so the slap has some reach. It's the same bluegill Dad is.
+    const { m: slap } = swimmer("bluegill", 1.25, 0.92);
+    slap.position.x = 0.55;
+    this.slapper.add(slap);
     this.slapper.visible = false;
     this.body.add(this.slapper);
     tube(this.rod, v(-0.25, 0), v(0.25, 0), 0.035, mat("#c98d55"));
@@ -242,8 +242,6 @@ export class RiderView {
     this.rod.visible = false;
     this.body.add(this.rod);
     this.root.add(this.props.root);
-    this.chrome.emissive.set("#3c5068");
-    this.chrome.metalness = 0.35;
     this.pose(0, undefined, 1);
     for (const turn of [1, 2]) {
       const root = new THREE.Group(),
@@ -259,7 +257,7 @@ export class RiderView {
       }
       root.rotation.z = (turn * Math.PI * 2) / 3;
       // All three stand on a hub just below the real one's wheels.
-      root.position.copy(v(0, 0.45).applyAxisAngle(FACING, root.rotation.z)).sub(v(0, 0.45));
+      root.position.copy(v(0, 0.8).applyAxisAngle(FACING, root.rotation.z)).sub(v(0, 0.8));
       root.visible = false;
       this.root.add(root);
       this.twins.push({ root, pairs });
@@ -292,6 +290,11 @@ export class RiderView {
       const hipZ = hip.clone().setZ(z * 0.8),
         knee = joint(n.feet[s], hipZ, 0.46, 0.46, n.knees);
       aim(this.limbs[i++], n.feet[s], knee);
+      const shoe = this.ends[s * 2];
+      shoe.position.copy(n.feet[s]).add(v(0.05, -0.03));
+      // Toes point the way the shin faces.
+      shoe.rotation.z = Math.atan2(knee.y - n.feet[s].y, knee.x - n.feet[s].x) - Math.PI / 2 + 0.15;
+      this.ends[s * 2 + 1].position.copy(knee);
       aim(this.limbs[i++], knee, hipZ);
     }
     for (const [s, z] of [[0, -0.26], [1, 0.26]]) {
@@ -308,6 +311,8 @@ export class RiderView {
       const sh = shoulder.clone().setZ(z * 0.7),
         elbow = joint(sh, hand, 0.32, 0.32, back);
       aim(this.limbs[i++], sh, elbow);
+      this.ends[4 + s * 2].position.copy(hand);
+      this.ends[5 + s * 2].position.copy(elbow);
       aim(this.limbs[i++], elbow, hand);
     }
     this.rod.visible = this.cast > 0;
@@ -335,24 +340,21 @@ export class RiderView {
     this.whip = going("tailwhip", this.whip, 14);
     this.bars = going("barspin", this.bars, 17);
     this.prop = going("propeller", this.prop, 20);
-    this.lay += ((trick === "surf" ? 1 : 0) - this.lay) * ease;
-    this.stretch += ((trick === "limo" ? 1 : 0) - this.stretch) * ease;
-    this.size += ((trick === "funsize" ? 0.32 : trick ? SWELL[TRICKS.find((d) => d.id === trick)!.weird] : 1) - this.size) * ease;
+    this.size += ((trick === "funsize" ? 0.45 : trick === "pinwheel" ? 1 : trick ? SWELL[TRICKS.find((d) => d.id === trick)!.weird] : 1) - this.size) * ease;
     if (!trick && Math.abs(this.size - 1) < 0.005) this.size = 1;
     this.bike.rotation.y = this.whip;
-    // The bike turns about its own middle, 0.6 up: whirling, or laid flat to surf on.
-    const roll = this.prop + this.lay * (Math.PI / 2);
+    // The Propeller whirls the bike about its own middle, 0.6 up.
+    const roll = this.prop;
     this.bike.rotation.x = roll;
     this.bike.position.set(0, 0.6 - 0.6 * Math.cos(roll), -0.6 * Math.sin(roll));
-    this.bike.visible = !["umbrella", "bikefish", "bath", "bait"].includes(trick ?? "");
+    this.bike.visible = !NO_BIKE.has(trick ?? "");
     this.front.rotation.y = this.bars;
-    this.front.position.x = STEER_X + this.stretch;
-    this.wheels[0].position.x = -0.55 - this.stretch;
     this.root.scale.setScalar(this.size);
     // Grows and shrinks about PJ's middle, not the wheels.
     this.root.position.add(v(0, 1.1 * (1 - this.size)).applyAxisAngle(FACING, this.root.rotation.z));
-    for (let i = 0; i < 4; i++) this.limbs[i].visible = trick !== "mermaid" && trick !== "bait";
-    this.torso.visible = trick !== "bait";
+    const legs = !NO_LEGS.has(trick ?? "");
+    for (let i = 0; i < 4; i++) this.limbs[i].visible = this.ends[i].visible = legs;
+    this.torso.visible = trick !== "bait" && trick !== "taffy";
     this.props.update(trick, this.time, dt, this.head.position);
     this.shine(trick === "figurehead");
     for (const { root, pairs } of this.twins) {
@@ -392,7 +394,7 @@ export class RiderView {
   /** Drops whatever PJ was doing at once. */
   private settle() {
     this.now = ridingPose(0);
-    this.whip = this.bars = this.prop = this.lay = this.stretch = 0;
+    this.whip = this.bars = this.prop = 0;
     this.size = 1;
     this.transform(undefined, 0);
     this.props.hide();

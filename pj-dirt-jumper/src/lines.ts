@@ -36,6 +36,7 @@ export type LineKey =
   | "loopOut"
   | "cast"
   | "noFlow"
+  | "noBite"
   | "reeled"
   | "trout"
   | "flick";
@@ -43,6 +44,7 @@ export const LINES: Record<LineKey, readonly string[]> = {
   snag: ["SNAGGED!", "TANGLED!", "STILL GOT THE ROD!", "LINE'S FRAYING!", "WALK IT OFF!", "PRACTICE CRASH!"],
   shove: ["Up you get, son. A Bluegill never quits.", "I'll push, you pedal. That's what fathers are for.", "Lost your wind, sport? Have some of mine.", "I'm behind you, son. Literally. Hold still."],
   cast: ["CAST!", "HOOKED!", "SECOND AIR!", "TIGHT LINES!", "SLINGSHOT!", "CATCH OF THE SKY!", "ROD BENT, GRAVITY TOO!"],
+  noBite: ["NOTHING BITING!", "JUST AIR OUT HERE!", "NO FISH IN REACH!", "CAST NEAR A BOBBER!", "CAUGHT: NOTHING!"],
   noFlow: ["NOT ENOUGH FLOW!", "LINE'S TOO SHORT!", "BUILD SOME FLOW FIRST!", "EMPTY REEL!", "LAND IT CLEANER!", "NO FLOW, NO THROW!"],
   reeled: ["YOU TOOK THE BAIT!", "REELED IN!", "PJ IS THE CATCH!", "GOING UP!", "KEEPER!"],
   trout: ["RIDING THE LAND TROUT!", "ALL ABOARD THE TROUT!", "MIND THE FOREST!", "IT TICKLES HIM!"],

@@ -80,10 +80,10 @@ export const POSES: Record<string, (p: Pose, t: number) => void> = {
   },
   nap(p, t) {
     const breath = sin(t * 5) * 0.03;
-    p.hip = v(0.02, 1.2 + breath);
+    p.hip = v(0.02, 1.32 + breath);
     p.lean = v(-0.6, 0.06 + breath);
     p.feet = [v(0.85, 1.2, -0.1), v(0.85, 1.3, 0.1)];
-    p.hands = [v(-0.3, 1.42, -0.1), v(-0.25, 1.44, 0.16)];
+    p.hands = [v(-0.2, 1.56, -0.12), v(-0.12, 1.56, 0.18)];
     p.knees = v(0, 1);
   },
   taffy(p, t) {
@@ -119,9 +119,9 @@ export const POSES: Record<string, (p: Pose, t: number) => void> = {
     p.hands = [v(0.02, 2.05, -0.03), v(0.02, 1.9, 0.05)];
   },
   limo(p, t) {
-    p.hip = v(-0.12, 1.05);
-    p.lean = v(-0.16, 0.55);
-    p.feet = [v(0.1, 0.7, -0.12), v(0.1, 0.7, 0.12)];
+    p.hip = v(-0.12, 1.22);
+    p.lean = v(-0.1, 0.55);
+    p.feet = [v(0, 0.8, -0.1), v(0, 0.8, 0.1)];
     p.hands = [v(-0.45, 1.82, -0.3), v(0.4, 1.95 + sin(t * 10) * 0.1, 0.4)];
   },
   bikefish(p, t) {
@@ -171,9 +171,9 @@ export const POSES: Record<string, (p: Pose, t: number) => void> = {
     p.hands = [v(-0.4, 1.9 + sin(t * 25) * 0.15, -0.4), v(0.5, 1.9 - sin(t * 25) * 0.15, 0.4)];
   },
   figurehead(p) {
-    p.hip = v(0.1, 1.35);
-    p.lean = v(0.5, 0.36);
-    p.feet = [v(-0.35, 0.8, -0.1), v(-0.5, 0.95, 0.1)];
+    p.hip = v(0.05, 1.42);
+    p.lean = v(0.5, 0.38);
+    p.feet = [v(-0.4, 0.86, -0.08), v(-0.42, 0.88, 0.08)];
     p.hands = [v(-0.25, 1.75, -0.5), v(-0.25, 1.75, 0.5)];
   },
 };

@@ -63,10 +63,11 @@ export const T = {
   steerDeep: 0.2, // …fading to this much help by steerDeepAt, so deep gaps need real speed
   steerDeepAt: 3000,
   steerSlow: 0.6, // …and fast ones held back by up to this, so speed can never overshoot the ramp
-  // High lines: one-way decks above the run-out, reached with a perfect pop
+  // High lines: one-way decks above the run-out, reached with any real pop
   deckFrom: 400, // m before the first one
   deckChance: 0.7,
-  deckSpeed: 14, // m/s needed at the lip
+  deckSpeed: 11, // m/s needed at the lip
+  deckKick: 9, // m/s of extra lift a popped jump may get to reach one
   deckPoints: 1000,
   rampOverMax: 3, // m of extra ramp at most, so landings don't turn into long speed-giving descents
   climbBack: 0.6, // share of a landing's drop the run-out climbs back (1 = level trail, 0 = pure descent)
@@ -99,10 +100,12 @@ export const T = {
   snagFull: 2500, // m by which the window has grown to its longest
   snagSpeed: 10, // m/s PJ remounts at, or…
   snagPace: 1, // …this multiple of the speed the trail was designed for there, whichever is faster
-  // The cast: two bars of Flow buys a slingshot into a second air
-  castFrom: 250, // m before the first target
+  // The cast: a bar of Flow buys (the first of a run is free) a slingshot into a second air
+  castFrom: 140, // m before the first target
   castChance: 0.6, // of a jump having one
-  castFlow: 2,
+  castFlow: 1,
+  castWait: 1.2, // s an early press waits for something to come in reach
+  castAhead: 45, // m within which there's something worth waiting for
   castReach: 12, // m ahead of PJ a target can be hooked…
   castBehind: 5, // …and m after passing it
   castPoints: 400,
